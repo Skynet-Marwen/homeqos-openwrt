@@ -4,8 +4,8 @@
 'require uci';
 'require tools.widgets as widgets';
 
-/* homeqos — reglages (/etc/config/homeqos). « Enregistrer et appliquer » recharge le
- * service a chaud (declencheur procd) : aucune coupure. */
+/* homeqos settings (/etc/config/homeqos). "Save & Apply" reloads the service
+ * live through its procd trigger: no interruption. */
 
 const IP = '(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])';
 const IP_RE = new RegExp('^' + IP + '\\.' + IP + '\\.' + IP + '\\.' + IP + '$');
@@ -16,13 +16,13 @@ function ipToNum(s) {
 
 function validIpSpec(section_id, value) {
 	if (value == null || value === '')
-		return 'Adresse requise';
+		return _('Address required');
 	const p = String(value).split('-');
 	if (p.length == 1 && IP_RE.test(p[0]))
 		return true;
 	if (p.length == 2 && IP_RE.test(p[0]) && IP_RE.test(p[1]))
-		return ipToNum(p[0]) <= ipToNum(p[1]) ? true : 'La plage doit aller de la plus petite à la plus grande adresse';
-	return 'Adresse IPv4 (192.168.1.20) ou plage (192.168.1.100-192.168.1.149)';
+		return ipToNum(p[0]) <= ipToNum(p[1]) ? true : _('The range must go from the lowest to the highest address');
+	return _('IPv4 address (192.168.1.20) or range (192.168.1.100-192.168.1.149)');
 }
 
 function validPortSpec(section_id, value) {
@@ -30,58 +30,58 @@ function validPortSpec(section_id, value) {
 		return true;
 	const m = String(value).match(/^(\d{1,5})(-(\d{1,5}))?$/);
 	if (!m || +m[1] > 65535 || (m[3] && (+m[3] > 65535 || +m[3] < +m[1])))
-		return 'Port (3074) ou plage (27000-27100)';
+		return _('Port (3074) or range (27000-27100)');
 	return true;
 }
 
-const TIERS = [['prio', 'Prioritaire'], ['normal', 'Normal'], ['low', 'Secondaire']];
+const TIERS = [['prio', _('Priority')], ['normal', _('Normal')], ['low', _('Secondary')]];
 
 function directionSection(m, name, title, desc) {
 	const s = m.section(form.NamedSection, name, 'direction', title, desc);
 	s.addremove = false;
 	let o;
 
-	o = s.option(form.Value, 'open_kbit', 'Plafond ouvert (kbit/s)',
-		'Plafond quand rien ne sature : à régler au-dessus de la capacité réelle de la ligne, pour ne jamais brider pour rien.');
+	o = s.option(form.Value, 'open_kbit', _('Open ceiling (kbit/s)'),
+		_('Ceiling while nothing saturates: set it above the real capacity of the line, so that it never throttles for nothing.'));
 	o.datatype = 'range(1000,1000000)';
 	o.placeholder = name == 'download' ? '60000' : '30000';
 
-	o = s.option(form.Value, 'min_kbit', 'Plancher de la bride (kbit/s)',
-		'La bride ne descend jamais en dessous.');
+	o = s.option(form.Value, 'min_kbit', _('Clamp floor (kbit/s)'),
+		_('The clamp never goes below this rate.'));
 	o.datatype = 'range(100,1000000)';
 	o.placeholder = name == 'download' ? '8000' : '2000';
 
-	o = s.option(form.Value, 'sat_delay_ms', 'Seuil de saturation, jour (ms)',
-		'Retard ajouté, dans ce sens, au-delà duquel la ligne est considérée comme saturée.');
+	o = s.option(form.Value, 'sat_delay_ms', _('Saturation threshold, day (ms)'),
+		_('Added delay in this direction above which the line is considered saturated.'));
 	o.datatype = 'range(5,1000)';
 	o.placeholder = '50';
 
-	o = s.option(form.Value, 'sat_delay_night_ms', 'Seuil de saturation, nuit (ms)',
-		'Pendant la plage de nuit : seuil plus tolérant, les sauvegardes passent plus vite.');
+	o = s.option(form.Value, 'sat_delay_night_ms', _('Saturation threshold, night (ms)'),
+		_('During the night window: a more tolerant threshold, so that backups go through faster.'));
 	o.datatype = 'range(5,2000)';
 	o.placeholder = '120';
 
-	o = s.option(form.Value, 'sat_min_kbit', 'Débit minimal pour brider (kbit/s)',
-		'Un retard n\'est attribué à ce sens que s\'il transporte au moins ce débit (les pics de latence de l\'opérateur sont ignorés).');
+	o = s.option(form.Value, 'sat_min_kbit', _('Minimum rate to clamp (kbit/s)'),
+		_('A delay is only attributed to this direction if it carries at least this rate (latency spikes from the operator are ignored).'));
 	o.datatype = 'range(0,1000000)';
 	o.placeholder = name == 'download' ? '4000' : '1000';
 
-	o = s.option(form.Value, 'release_s', 'Levée de la bride (s)',
-		'La bride est levée quand la demande reste sous 60 % du plafond pendant ce temps.');
+	o = s.option(form.Value, 'release_s', _('Clamp release (s)'),
+		_('The clamp is lifted when demand stays below 60% of the ceiling for this long.'));
 	o.datatype = 'range(1,600)';
 	o.placeholder = '10';
 
-	o = s.option(form.Value, 'burst_ms', 'Rafale autorisée (ms de débit)',
-		'Pendant une bride, laisse passer des rafales : une box 4G/5G doit voir des données en attente pour ouvrir la 5G.');
+	o = s.option(form.Value, 'burst_ms', _('Allowed burst (ms of rate)'),
+		_('While clamped, lets bursts through: a 4G/5G modem must see queued data before it opens 5G.'));
 	o.datatype = 'range(1,200)';
 	o.placeholder = name == 'download' ? '5' : '25';
 
-	o = s.option(form.Flag, 'burst_probe', 'Sonde de rafale',
-		'Pendant une bride, rouvre brièvement le plafond pour mesurer la vraie capacité (bascule 4G → 5G).');
+	o = s.option(form.Flag, 'burst_probe', _('Burst probe'),
+		_('While clamped, briefly reopens the ceiling to measure the real capacity (4G → 5G switch).'));
 	o.default = '1';
 	o.rmempty = false;
 
-	o = s.option(form.Value, 'burst_probe_s', 'Intervalle entre deux sondes (s)');
+	o = s.option(form.Value, 'burst_probe_s', _('Interval between probes (s)'));
 	o.datatype = 'range(5,600)';
 	o.placeholder = '15';
 	o.depends('burst_probe', '1');
@@ -94,106 +94,104 @@ return view.extend({
 	},
 
 	render() {
-		const m = new form.Map('homeqos', 'homeqos — réglages',
-			'Anti-saturation du lien Internet. Ouvert par défaut ; la bride ne s\'applique qu\'en cas de vraie saturation, sens par sens. ' +
-			'Les modifications s\'appliquent à chaud, sans coupure.');
+		const m = new form.Map('homeqos', _('homeqos — settings'),
+			_('Anti-saturation for the Internet link. Open by default; the clamp only applies on real saturation, one direction at a time. Changes apply live, without interruption.'));
 		let s, o;
 
 		/* --- general --- */
-		s = m.section(form.NamedSection, 'main', 'homeqos', 'Général');
+		s = m.section(form.NamedSection, 'main', 'homeqos', _('General'));
 		s.addremove = false;
-		o = s.option(form.Flag, 'enabled', 'Activer homeqos');
+		o = s.option(form.Flag, 'enabled', _('Enable homeqos'));
 		o.default = '1';
 		o.rmempty = false;
-		o = s.option(widgets.DeviceSelect, 'wan_if', 'Interface Internet (WAN)',
-			'Interface vers la box : file d\'envoi.');
+		o = s.option(widgets.DeviceSelect, 'wan_if', _('Internet interface (WAN)'),
+			_('Interface towards the modem: upload queue.'));
 		o.noaliases = true;
 		o.nocreate = true;
-		o = s.option(widgets.DeviceSelect, 'lan_if', 'Interface réseau local',
-			'Interface vers les appareils : file de réception. Le trafic local ↔ local n\'est jamais limité.');
+		o = s.option(widgets.DeviceSelect, 'lan_if', _('Local network interface'),
+			_('Interface towards the devices: download queue. Local ↔ local traffic is never limited.'));
 		o.noaliases = true;
 		o.nocreate = true;
-		o = s.option(form.Value, 'night', 'Plage de nuit',
-			'Format HH:MM-HH:MM. Vide : pas de mode nuit.');
+		o = s.option(form.Value, 'night', _('Night window'),
+			_('Format HH:MM-HH:MM. Empty: no night mode.'));
 		o.placeholder = '01:00-07:00';
 		o.validate = function(section_id, value) {
 			if (!value) return true;
-			return /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(value) ? true : 'Format attendu : 01:00-07:00';
+			return /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(value) ? true : _('Expected format: 01:00-07:00');
 		};
 
-		/* --- sens --- */
-		directionSection(m, 'download', 'Réception (Internet → réseau local)');
-		directionSection(m, 'upload', 'Envoi (réseau local → Internet)');
+		/* --- directions --- */
+		directionSection(m, 'download', _('Download (Internet → local network)'));
+		directionSection(m, 'upload', _('Upload (local network → Internet)'));
 
-		/* --- appareils --- */
-		s = m.section(form.GridSection, 'device', 'Appareils',
-			'Niveau de chaque appareil ou plage d\'adresses lorsque la ligne sature. Une adresse précise l\'emporte sur une plage. ' +
-			'Le niveau se change aussi directement depuis le tableau de bord.');
+		/* --- devices --- */
+		s = m.section(form.GridSection, 'device', _('Devices'),
+			_('Tier of each device or address range when the line saturates. A single address takes precedence over a range. The tier can also be changed directly from the dashboard.'));
 		s.addremove = true;
 		s.anonymous = true;
 		s.sortable = true;
 		s.nodescriptions = true;
-		s.addbtntitle = 'Ajouter un appareil';
-		o = s.option(form.Value, 'name', 'Nom');
+		s.addbtntitle = _('Add device');
+		o = s.option(form.Value, 'name', _('Name'));
 		o.rmempty = false;
-		o = s.option(form.Value, 'ip', 'Adresse ou plage');
+		o = s.option(form.Value, 'ip', _('Address or range'));
 		o.rmempty = false;
 		o.validate = validIpSpec;
-		o = s.option(form.ListValue, 'tier', 'Niveau');
+		o = s.option(form.ListValue, 'tier', _('Tier'));
 		TIERS.forEach(([v, l]) => o.value(v, l));
 		o.default = 'normal';
-		o = s.option(form.Flag, 'realtime', 'Temps réel',
-			'Tout son trafic passe en temps réel (téléphone IP, serveur DNS).');
-		o = s.option(form.Flag, 'server', 'Serveur',
-			'Ses gros transferts (sauvegardes, vidéosurveillance) passent en « masse ».');
+		o = s.option(form.Flag, 'realtime', _('Real-time'),
+			_('All of its traffic is treated as real-time (IP phone, DNS server).'));
+		o = s.option(form.Flag, 'server', _('Server'),
+			_('Its large transfers (backups, video surveillance) go to “bulk”.'));
 
 		/* --- classes --- */
-		s = m.section(form.NamedSection, 'classes', 'classes', 'Classement du trafic');
+		s = m.section(form.NamedSection, 'classes', 'classes', _('Traffic classification'));
 		s.addremove = false;
-		s.tab('tiers', 'Niveaux');
-		s.tab('ports', 'Ports');
-		s.tab('advanced', 'Avancé');
+		s.tab('tiers', _('Tiers'));
+		s.tab('ports', _('Ports'));
+		s.tab('advanced', _('Advanced'));
 
-		o = s.taboption('tiers', form.ListValue, 'default_tier', 'Appareil connu non réglé',
-			'Appareil avec un bail DHCP statique ou dans la liste des adresses connues.');
+		o = s.taboption('tiers', form.ListValue, 'default_tier', _('Known device without a setting'),
+			_('Device with a static DHCP lease or in the list of known addresses.'));
 		TIERS.forEach(([v, l]) => o.value(v, l));
 		o.default = 'normal';
-		o = s.taboption('tiers', form.ListValue, 'unknown_tier', 'Appareil inconnu',
-			'Invités et nouveaux appareils.');
+		o = s.taboption('tiers', form.ListValue, 'unknown_tier', _('Unknown device'),
+			_('Guests and new devices.'));
 		TIERS.forEach(([v, l]) => o.value(v, l));
 		o.default = 'low';
-		o = s.taboption('tiers', form.DynamicList, 'known', 'Adresses connues',
-			'En plus des baux statiques et des appareils réglés.');
+		o = s.taboption('tiers', form.DynamicList, 'known', _('Known addresses'),
+			_('In addition to static leases and configured devices.'));
 		o.validate = function(section_id, value) { return value ? validIpSpec(section_id, value) : true; };
 
-		o = s.taboption('ports', form.DynamicList, 'rt_udp_port', 'Ports UDP temps réel',
-			'Jeux, appels vidéo, VoIP : toujours en tête de file.');
+		o = s.taboption('ports', form.DynamicList, 'rt_udp_port', _('Real-time UDP ports'),
+			_('Games, video calls, VoIP: always at the head of the queue.'));
 		o.validate = validPortSpec;
-		o = s.taboption('ports', form.DynamicList, 'bulk_port', 'Ports « masse »',
-			'Téléchargements pair-à-pair : passent après tout le reste.');
+		o = s.taboption('ports', form.DynamicList, 'bulk_port', _('Bulk ports'),
+			_('Peer-to-peer downloads: served after everything else.'));
 		o.validate = validPortSpec;
 
-		o = s.taboption('advanced', form.Value, 'svc_spec', 'Parts des services (%)',
-			'Temps réel, interactif, streaming, masse : « garanti:plafond ». Le temps réel est plafonné pour ne pas tout prendre.');
+		o = s.taboption('advanced', form.Value, 'svc_spec', _('Service shares (%)'),
+			_('Real-time, interactive, streaming, bulk: “guaranteed:ceiling”. Real-time is capped so that it cannot take everything.'));
 		o.placeholder = '15:50 40:100 30:100 15:100';
 		o.validate = function(section_id, value) {
 			if (!value) return true;
-			return /^\d{1,3}(:\d{1,3})?( \d{1,3}(:\d{1,3})?){3}$/.test(value.trim()) ? true : 'Quatre valeurs « garanti:plafond » séparées par des espaces';
+			return /^\d{1,3}(:\d{1,3})?( \d{1,3}(:\d{1,3})?){3}$/.test(value.trim()) ? true : _('Four “guaranteed:ceiling” values separated by spaces');
 		};
-		o = s.taboption('advanced', form.Value, 'tier_rate', 'Parts des niveaux (%)',
-			'Prioritaire, normal, secondaire, à l\'intérieur de chaque service.');
+		o = s.taboption('advanced', form.Value, 'tier_rate', _('Tier shares (%)'),
+			_('Priority, normal, secondary, within each service.'));
 		o.placeholder = '50 35 15';
 		o.validate = function(section_id, value) {
 			if (!value) return true;
-			return /^\d{1,3} \d{1,3} \d{1,3}$/.test(value.trim()) ? true : 'Trois nombres séparés par des espaces';
+			return /^\d{1,3} \d{1,3} \d{1,3}$/.test(value.trim()) ? true : _('Three numbers separated by spaces');
 		};
 		const bytes = [
-			['server_bytes', 'Serveur : flux « masse » au-delà de (octets)', '2000000'],
-			['ul_stream_bytes', 'Envoi : streaming au-delà de (octets)', '5000000'],
-			['ul_bulk_bytes', 'Envoi : masse au-delà de (octets)', '15000000'],
-			['dl_stream_bytes', 'Réception : streaming au-delà de (octets)', '20000000'],
-			['dl_bulk_bytes', 'Réception : masse au-delà de (octets)', '2000000000'],
-			['http_bulk_bytes', 'HTTP en clair (mises à jour) : masse au-delà de (octets)', '5000000']
+			['server_bytes', _('Server: “bulk” flow above (bytes)'), '2000000'],
+			['ul_stream_bytes', _('Upload: streaming above (bytes)'), '5000000'],
+			['ul_bulk_bytes', _('Upload: bulk above (bytes)'), '15000000'],
+			['dl_stream_bytes', _('Download: streaming above (bytes)'), '20000000'],
+			['dl_bulk_bytes', _('Download: bulk above (bytes)'), '2000000000'],
+			['http_bulk_bytes', _('Plain HTTP (updates): bulk above (bytes)'), '5000000']
 		];
 		for (const [k, label, ph] of bytes) {
 			o = s.taboption('advanced', form.Value, k, label);
@@ -201,24 +199,23 @@ return view.extend({
 			o.placeholder = ph;
 		}
 
-		/* --- sondes --- */
-		s = m.section(form.NamedSection, 'probe', 'probe', 'Mesure de la latence',
-			'Réflecteurs ICMP à horodatage : mesurent le retard de chaque sens séparément. ' +
-			'Avec moins de deux réflecteurs qui répondent, repli sur l\'aller-retour.');
+		/* --- probes --- */
+		s = m.section(form.NamedSection, 'probe', 'probe', _('Latency measurement'),
+			_('ICMP timestamp reflectors measure the delay of each direction separately. With fewer than two responding reflectors, falls back to the round-trip time.'));
 		s.addremove = false;
-		o = s.option(form.DynamicList, 'reflector', 'Réflecteurs à horodatage');
+		o = s.option(form.DynamicList, 'reflector', _('Timestamp reflectors'));
 		o.datatype = 'ip4addr("nomask")';
-		o = s.option(form.DynamicList, 'reflector_rtt', 'Réflecteurs de repli (aller-retour)');
+		o = s.option(form.DynamicList, 'reflector_rtt', _('Fallback reflectors (round trip)'));
 		o.datatype = 'ip4addr("nomask")';
-		o = s.option(form.Value, 'interval_active_ms', 'Intervalle en activité (ms)',
-			'Quand du trafic passe : mesures rapides.');
+		o = s.option(form.Value, 'interval_active_ms', _('Interval when active (ms)'),
+			_('While traffic flows: fast measurements.'));
 		o.datatype = 'range(200,5000)';
 		o.placeholder = '500';
-		o = s.option(form.Value, 'interval_idle_ms', 'Intervalle au repos (ms)',
-			'Ligne calme : mesures espacées (forfait mobile ménagé).');
+		o = s.option(form.Value, 'interval_idle_ms', _('Interval when idle (ms)'),
+			_('Quiet line: sparse measurements (spares the mobile data plan).'));
 		o.datatype = 'range(500,30000)';
 		o.placeholder = '2000';
-		o = s.option(form.Value, 'active_kbit', 'Seuil d\'activité (kbit/s)');
+		o = s.option(form.Value, 'active_kbit', _('Activity threshold (kbit/s)'));
 		o.datatype = 'range(0,100000)';
 		o.placeholder = '1500';
 

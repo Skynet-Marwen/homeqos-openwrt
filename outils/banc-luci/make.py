@@ -1,6 +1,8 @@
 # Genere index.html : dashboard.js reel + CSS reels (theme bootstrap du routeur) + donnees ubus
-# capturees, avec des cales qui imitent LuCI (E, dom, rpc, poll, ui, L).
-import json, pathlib, sys
+# capturees, avec des cales qui imitent LuCI (E, dom, rpc, poll, ui, L, _, N_, format).
+# Langue : ?lang=fr (defaut, traductions de po/fr/homeqos.po) ou ?lang=en (chaines source) ;
+#   python make.py <package luci> [fr|en] [sortie.html]  (la page file:// perd parfois ?lang=)
+import importlib.util, json, pathlib, re, sys
 
 H = pathlib.Path(__file__).parent
 PKG = pathlib.Path(sys.argv[1])
@@ -9,8 +11,26 @@ css = (PKG / 'htdocs/luci-static/resources/homeqos/homeqos.css').read_text(encod
 cascade = (H / 'cascade.css').read_text(encoding='utf-8')
 data = {m: json.loads((H / f'{m}.json').read_text(encoding='utf-8')) for m in ['status', 'history', 'devices', 'events']}
 
+# traductions francaises : cle = msgid tel que _() le cherche (sans le hachage de LuCI)
+spec = importlib.util.spec_from_file_location('i18n', H.parent.parent / 'build/i18n.py')
+i18n = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(i18n)
+def po_unescape(x):
+    return re.sub(r'\\(.)', lambda m: {'n': '\n', 't': '\t'}.get(m.group(1), m.group(1)), x)
+tr = {}
+_, entries = i18n.parse_po(str(PKG / 'po/fr/homeqos.po'))
+for e in entries:
+    key = po_unescape(e.id)
+    if e.plural is None:
+        if e.strs.get(0):
+            tr[key] = po_unescape(e.strs[0])
+    else:
+        for i, v in e.strs.items():
+            if v:
+                tr[key + '\x02' + str(i)] = po_unescape(v)
+
 page = r"""<!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="__LANG__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>homeqos — banc d'essai du tableau de bord</title>
 <style>__CASCADE__</style>
 <style>__CSS__</style>
@@ -19,25 +39,43 @@ page = r"""<!DOCTYPE html>
  .bench label { display: inline-flex; gap: 4px; align-items: center; }
 </style>
 </head>
-<body class="lang_fr">
+<body>
 <div class="bench">Banc d'essai (hors LuCI) :
  <label><input type="checkbox" id="dark"> sombre</label>
  <label><input type="checkbox" id="scen" checked> scénario de saturation</label>
  <label><input type="checkbox" id="off"> service arrêté</label>
+ <label><input type="checkbox" id="en"> anglais (chaînes source)</label>
 </div>
 <div id="maincontent" class="container"><div id="view"></div></div>
 <script>
 const DATA = __DATA__;
 const DASH = __DASH__;
 const params = new URLSearchParams(location.search);
+const LANG = (params.get('lang') || document.documentElement.lang) == 'en' ? 'en' : 'fr';
+document.documentElement.lang = LANG;
+document.body.className = 'lang_' + LANG;
+document.getElementById('en').checked = LANG == 'en';
+const TR = LANG == 'fr' ? __TR__ : {};
+function trimws(s) { return String(s).trim().replace(/[ \t\n]+/g, ' '); }
+window._ = (s, c) => TR[(c != null ? trimws(c) + '\u0001' : '') + trimws(s)] || s;
+window.N_ = (n, s, p, c) => {
+  const i = LANG == 'fr' ? (n > 1 ? 1 : 0) : (n != 1 ? 1 : 0);
+  return TR[(c != null ? trimws(c) + '\u0001' : '') + trimws(s) + '\u0002' + i] || (i ? p : s);
+};
+/* sous-ensemble de String.prototype.format de LuCI : %s %d %% */
+String.prototype.format = function(...args) {
+  let k = 0;
+  return this.replace(/%(%|s|d)/g, (m, t) => t == '%' ? '%' : (t == 'd' ? String(Math.trunc(+args[k++] || 0)) : String(args[k++])));
+};
 if (params.get('dark') == '1') { document.documentElement.setAttribute('data-darkmode', 'true'); document.getElementById('dark').checked = true; }
 const SCEN = params.get('scen') != '0';
 const OFF = params.get('off') == '1';
 document.getElementById('scen').checked = SCEN;
 document.getElementById('off').checked = OFF;
-for (const id of ['dark', 'scen', 'off'])
+for (const id of ['dark', 'scen', 'off', 'en'])
   document.getElementById(id).addEventListener('change', () => {
     const q = new URLSearchParams();
+    q.set('lang', document.getElementById('en').checked ? 'en' : 'fr');
     q.set('dark', document.getElementById('dark').checked ? 1 : 0);
     q.set('scen', document.getElementById('scen').checked ? 1 : 0);
     q.set('off', document.getElementById('off').checked ? 1 : 0);
@@ -123,12 +161,12 @@ const MOCK = {
     if (!SCEN) return Promise.resolve(DATA.events);
     const t = Math.floor(Date.now() / 1000);
     return Promise.resolve({ today: { date: '2026-12-07', clamps: { download: 4, upload: 1 } }, events: [
-      { t: t - 205, type: 'clamp', dir: 'download', text: 'réception : saturation (+112 ms) à 27,0 Mbit/s, bride à 24,3 Mbit/s' },
-      { t: t - 177, type: 'release', dir: 'download', text: 'réception : bride levée (demande retombée) après 28 s' },
-      { t: t - 88, type: 'clamp', dir: 'upload', text: 'envoi : saturation (+81 ms) à 7,0 Mbit/s, bride à 6,3 Mbit/s' },
-      { t: t - 75, type: 'probe', dir: 'upload', text: 'envoi : sonde de rafale plus haut (pic 9,8 Mbit/s), bride 8,8 Mbit/s' },
-      { t: t - 60, type: 'release', dir: 'upload', text: 'envoi : bride levée (demande retombée) après 28 s' },
-      { t: t - 47, type: 'clamp', dir: 'download', text: 'réception : saturation (+74 ms) à 20,4 Mbit/s, bride à 18,4 Mbit/s' }
+      { t: t - 205, type: 'clamp', dir: 'download', thr: 27000, ceiling: 24300, delay_ms: 112, text: 'réception : saturation (+112 ms) à 27,0 Mbit/s, bride à 24,3 Mbit/s' },
+      { t: t - 177, type: 'release', dir: 'download', why: 'demande retombée', duration_ms: 28000, ceiling: 27600, text: 'réception : bride levée (demande retombée) après 28 s' },
+      { t: t - 88, type: 'clamp', dir: 'upload', thr: 7000, ceiling: 6300, delay_ms: 81, text: 'envoi : saturation (+81 ms) à 7,0 Mbit/s, bride à 6,3 Mbit/s' },
+      { t: t - 75, type: 'probe', dir: 'upload', result: 'plus haut', peak: 9800, ceiling: 8800, text: 'envoi : sonde de rafale plus haut (pic 9,8 Mbit/s), bride 8,8 Mbit/s' },
+      { t: t - 60, type: 'release', dir: 'upload', why: 'demande retombée', duration_ms: 28000, ceiling: 8800, text: 'envoi : bride levée (demande retombée) après 28 s' },
+      { t: t - 47, type: 'clamp', dir: 'download', thr: 20400, ceiling: 18400, delay_ms: 74, text: 'réception : saturation (+74 ms) à 20,4 Mbit/s, bride à 18,4 Mbit/s' }
     ] });
   },
   set_device: (ip, tier) => new Promise(r => setTimeout(() => {
@@ -144,7 +182,9 @@ Promise.resolve(mod.load()).then(d => document.getElementById('view').appendChil
 </script>
 </body></html>
 """
-page = (page.replace('__CASCADE__', cascade).replace('__CSS__', css)
+page = (page.replace('__CASCADE__', cascade).replace('__CSS__', css).replace('__LANG__', sys.argv[2] if len(sys.argv) > 2 else 'fr')
+        .replace('__TR__', json.dumps(tr, ensure_ascii=False))
         .replace('__DATA__', json.dumps(data, ensure_ascii=False)).replace('__DASH__', json.dumps(dash, ensure_ascii=False)))
-(H / 'index.html').write_text(page, encoding='utf-8')
+out = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else H / 'index.html'
+out.write_text(page, encoding='utf-8')
 print('index.html', len(page))

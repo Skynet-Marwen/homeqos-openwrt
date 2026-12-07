@@ -13,6 +13,9 @@
 !/build/build-apk.sh
 !/build/mkfeed.sh
 !/build/publier-feed.sh
+!/build/github-feed/
+!/build/i18n.py
+!/build/export-openwrt.sh
 !/build/keys/
 /build/keys/*
 !/build/keys/homeqos.pem

@@ -1,13 +1,12 @@
-#
-# homeqos — anti-saturation du lien Internet (box 4G/5G), ouvert par defaut.
-# Format feed OpenWrt : a placer dans un feed (package/homeqos) et construire avec le SDK.
-# Hors SDK : build/build-apk.sh (apk mkpkg).
-#
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=homeqos
-PKG_VERSION:=2.1.0
-PKG_RELEASE:=2
+PKG_VERSION:=2.2.0
+PKG_RELEASE:=1
+
+# TODO before submitting to openwrt/packages: real name and real e-mail address
+# (a GitHub noreply address is refused), e.g.
+# PKG_MAINTAINER:=Firstname Lastname <name@example.org>
 PKG_LICENSE:=GPL-2.0-only
 
 include $(INCLUDE_DIR)/package.mk
@@ -15,9 +14,10 @@ include $(INCLUDE_DIR)/package.mk
 define Package/homeqos
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=Anti-saturation QoS for variable (4G/5G) links
+  TITLE:=Anti-bufferbloat QoS for variable-rate (4G/5G) links
+  URL:=https://github.com/Skynet-Marwen/homeqos-openwrt
   DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-io +ucode-mod-log +ucode-mod-uci \
-	+ucode-mod-ubus +ucode-mod-uloop +fping +tc-tiny +kmod-sched-core +nftables-json
+	+ucode-mod-ubus +ucode-mod-uloop +fping +tc +kmod-sched-core +nftables-json
   PKGARCH:=all
 endef
 
@@ -37,30 +37,25 @@ define Build/Compile
 endef
 
 define Package/homeqos/install
-	$(INSTALL_DIR) $(1)/usr/sbin $(1)/usr/share/ucode/homeqos $(1)/usr/share/homeqos
-	$(INSTALL_DIR) $(1)/etc/init.d $(1)/etc/config $(1)/etc/uci-defaults $(1)/lib/upgrade/keep.d
+	$(INSTALL_DIR) $(1)/usr/sbin
 	$(INSTALL_BIN) ./files/usr/sbin/homeqosd $(1)/usr/sbin/
+	$(INSTALL_DIR) $(1)/usr/share/ucode/homeqos
 	$(INSTALL_DATA) ./files/usr/share/ucode/homeqos/*.uc $(1)/usr/share/ucode/homeqos/
-	$(INSTALL_BIN) ./files/usr/share/homeqos/* $(1)/usr/share/homeqos/
+	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./files/etc/init.d/homeqos $(1)/etc/init.d/
+	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./files/etc/config/homeqos $(1)/etc/config/
-	$(INSTALL_BIN) ./files/etc/uci-defaults/* $(1)/etc/uci-defaults/
-	$(INSTALL_DATA) ./files/lib/upgrade/keep.d/homeqos $(1)/lib/upgrade/keep.d/
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	$(INSTALL_BIN) ./files/etc/uci-defaults/90-homeqos $(1)/etc/uci-defaults/
 endef
 
 define Package/homeqos/postinst
 #!/bin/sh
-# mise a jour : relancer le demon pour charger le nouveau code
+# on upgrade, restart the daemon so that it loads the new ucode modules
+# (procd only restarts an instance whose command line changed)
 if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" = 1 ]; then
 	/etc/init.d/homeqos enabled && /etc/init.d/homeqos restart
 fi
-exit 0
-endef
-
-define Package/homeqos/prerm
-#!/bin/sh
-# desinstallation : retirer le crochet de reinstallation et les reglages owut ajoutes
-[ -n "$${IPKG_INSTROOT}" ] || sh /usr/share/homeqos/upgrade.sh remove
 exit 0
 endef
 

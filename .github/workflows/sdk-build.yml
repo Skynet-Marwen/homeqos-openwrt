@@ -1,0 +1,42 @@
+name: sdk-build
+
+# Construit homeqos et luci-app-homeqos avec le SDK officiel OpenWrt 25.12 (images Docker
+# de openwrt/gh-action-sdk), comme le ferait l'integration continue de openwrt/packages.
+# Les paquets etant "all" (sans code compile), deux architectures suffisent : x86_64 et
+# celle du WRT3200ACM (mvebu/cortexa9).
+on:
+  push:
+    branches: [openwrt-feeds-prep]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: SDK ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - x86_64-25.12.6
+          - arm_cortex-a9_vfpv3-d16-25.12.6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Construire avec le SDK
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: ${{ matrix.arch }}
+          FEEDNAME: homeqos
+          PACKAGES: homeqos luci-app-homeqos
+          V: s
+
+      - name: Garder les paquets construits
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ matrix.arch }}
+          path: |
+            bin/packages/*/homeqos/*.apk
+            logs/
+          if-no-files-found: error

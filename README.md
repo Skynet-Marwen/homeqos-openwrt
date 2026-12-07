@@ -139,8 +139,18 @@ Cela retire aussi le script de réinstallation et les réglages owut ajoutés. P
 - Sur le routeur, `sh package/homeqos/tests/test_ubus_http.sh` vérifie que LuCI peut interroger le service.
 - Paquets sans SDK (apk-tools 3 ou plus) : `sh build/build-apk.sh package <clé privée> out`, puis
   `sh build/mkfeed.sh feed <clé privée> build/keys/homeqos.pem out/*.apk`, puis `sh build/publier-feed.sh feed`.
-- Avec le SDK OpenWrt : les `Makefile` de `package/` sont au format des feeds.
-- Banc d'essai : `python outils/banc-luci/make.py package/luci-app-homeqos`, puis ouvrir
+  La version se change à deux endroits seulement : `PKG_VERSION` du `Makefile` de homeqos et `VERSION` de `homeqosd`.
+- Ce qui ne sert qu'au dépôt GitHub (survie aux mises à niveau, réglages owut) est dans `build/github-feed/` :
+  `build-apk.sh` l'ajoute par défaut ; `HQ_GITHUB_FEED=0` construit les paquets tels qu'un feed officiel les livrerait.
+- Textes de l'interface : en anglais dans le code (`_()`), traduction française dans
+  `package/luci-app-homeqos/po/fr/homeqos.po`. Après un changement de texte :
+  `python build/i18n.py scan package/luci-app-homeqos > package/luci-app-homeqos/po/templates/homeqos.pot`,
+  `python build/i18n.py update package/luci-app-homeqos/po/templates/homeqos.pot package/luci-app-homeqos/po/fr/homeqos.po`,
+  traduire, vérifier avec `python build/i18n.py check …` (mêmes arguments), puis
+  `python build/i18n.py lmo package/luci-app-homeqos/po/fr/homeqos.po build/lmo/homeqos.fr.lmo`.
+- Avec le SDK OpenWrt : les `Makefile` de `package/` sont au format des feeds (essai automatique : workflow `sdk-build`).
+  `sh build/export-openwrt.sh <dossier>` prépare les copies pour openwrt/packages et openwrt/luci.
+- Banc d'essai : `python outils/banc-luci/make.py package/luci-app-homeqos [fr|en]`, puis ouvrir
   `outils/banc-luci/index.html` (paramètres `?dark=1`, `?off=1`, `?scen=0`).
 
 Licence : [GPL-2.0](LICENSE).
@@ -222,6 +232,9 @@ answer ICMP timestamps (falls back to RTT otherwise). Designed for variable-rate
 Logic tests: `ucode -L "$PWD/package/homeqos/files/usr/share/ucode" package/homeqos/tests/test_core.uc` (also run by GitHub
 Actions). On a router, `sh package/homeqos/tests/test_ubus_http.sh` checks that LuCI can query the service. Build without
 the SDK (apk-tools ≥ 3): `build/build-apk.sh`, then `build/mkfeed.sh`, then `build/publier-feed.sh`. The `package/`
-Makefiles use the OpenWrt feed format.
+Makefiles use the OpenWrt feed format (checked by the `sdk-build` workflow). Files only needed by the GitHub feed (upgrade
+survival, owut settings) live in `build/github-feed/`; `HQ_GITHUB_FEED=0 build/build-apk.sh ...` builds the packages as an
+official feed would ship them. UI strings are English `_()` calls; the French translation is
+`package/luci-app-homeqos/po/fr/homeqos.po`, handled with `build/i18n.py` (scan / update / check / lmo).
 
 License: [GPL-2.0](LICENSE).

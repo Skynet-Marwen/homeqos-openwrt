@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, openwrt-feeds-prep]
   pull_request:
 
 jobs:
@@ -30,7 +30,8 @@ jobs:
       - name: Syntaxe des scripts shell
         run: |
           for f in package/homeqos/files/etc/init.d/homeqos package/homeqos/files/etc/uci-defaults/* \
-                   package/homeqos/files/usr/share/homeqos/* package/homeqos/tests/*.sh build/*.sh; do
+                   package/homeqos/test-version.sh package/homeqos/tests/*.sh build/*.sh \
+                   build/github-feed/homeqos/usr/share/homeqos/* build/github-feed/homeqos/etc/uci-defaults/*; do
             sh -n "$f" && echo "ok  $f"
           done
 
@@ -39,6 +40,19 @@ jobs:
           for f in package/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/*.js; do
             node -e "new Function(require('fs').readFileSync(process.argv[1], 'utf8'))" "$f" && echo "ok  $f"
           done
+
+      - name: Traductions (modèle à jour, français complet, compilation)
+        run: |
+          python3 build/i18n.py scan package/luci-app-homeqos | diff -u package/luci-app-homeqos/po/templates/homeqos.pot -
+          python3 build/i18n.py check package/luci-app-homeqos/po/templates/homeqos.pot package/luci-app-homeqos/po/fr/homeqos.po
+          python3 build/i18n.py lmo package/luci-app-homeqos/po/fr/homeqos.po /tmp/homeqos.fr.lmo
+
+      # ucode est construit ici sans ubus/uci/uloop : homeqosd ne peut pas s'y lancer,
+      # on compare donc le texte (test-version.sh l'execute, lui, dans le SDK).
+      - name: Version (PKG_VERSION du Makefile = VERSION de homeqosd)
+        run: |
+          v=$(sed -n 's/^PKG_VERSION:=//p' package/homeqos/Makefile)
+          grep -Fx "const VERSION = '$v';" package/homeqos/files/usr/sbin/homeqosd
 
       - name: Fichiers JSON (menu, droits)
         run: |

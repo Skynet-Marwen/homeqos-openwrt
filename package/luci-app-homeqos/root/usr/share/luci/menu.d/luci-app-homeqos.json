@@ -1,6 +1,6 @@
 {
 	"admin/network/homeqos": {
-		"title": "Anti-saturation",
+		"title": "Anti-saturation QoS",
 		"order": 58,
 		"action": {
 			"type": "alias",
@@ -12,7 +12,7 @@
 	},
 
 	"admin/network/homeqos/dashboard": {
-		"title": "Tableau de bord",
+		"title": "Dashboard",
 		"order": 1,
 		"action": {
 			"type": "view",
@@ -21,7 +21,7 @@
 	},
 
 	"admin/network/homeqos/settings": {
-		"title": "Réglages",
+		"title": "Settings",
 		"order": 2,
 		"action": {
 			"type": "view",

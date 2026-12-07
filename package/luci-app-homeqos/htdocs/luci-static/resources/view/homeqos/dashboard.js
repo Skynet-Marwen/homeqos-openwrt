@@ -6,10 +6,10 @@
 'require dom';
 
 /*
- * homeqos — tableau de bord.
- * Etat par sens, debit 5 min (bride en pointilles + bandes « bride active »),
- * retard par sens avec seuil, appareils actifs (niveau modifiable sur place),
- * dernieres saturations. Rafraichi chaque seconde sans saut de mise en page.
+ * homeqos dashboard.
+ * State per direction, 5-minute rate chart (clamp as a dotted line + "clamp active"
+ * lanes), added delay per direction with its threshold, active devices (tier editable
+ * in place), recent saturations. Refreshed every second without layout jumps.
  */
 
 const callStatus = rpc.declare({ object: 'homeqos', method: 'status' });
@@ -21,18 +21,23 @@ const callInit = rpc.declare({ object: 'luci', method: 'setInitAction', params: 
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const WINDOW_S = 300;
-const TIERS = [['prio', 'Prioritaire'], ['normal', 'Normal'], ['low', 'Secondaire']];
+const TIERS = [['prio', _('Priority')], ['normal', _('Normal')], ['low', _('Secondary')]];
+/* keys of the daemon's "rule" field (devices method) */
 const RULES = {
-	appareil: ['réglé', 'Niveau réglé pour cet appareil'],
-	plage: ['plage', 'Niveau hérité d\'une plage d\'adresses'],
-	connu: ['connu', 'Appareil connu (bail statique) : niveau par défaut'],
-	inconnu: ['inconnu', 'Appareil inconnu : niveau des inconnus']
+	appareil: [_('configured'), _('Tier set for this device')],
+	plage: [_('range'), _('Tier inherited from an address range')],
+	connu: [_('known'), _('Known device (static lease): default tier')],
+	inconnu: [_('unknown'), _('Unknown device: tier for unknown devices')]
 };
-const SVC = [['temps_reel', 'Temps réel'], ['interactif', 'Interactif'], ['streaming', 'Streaming'], ['masse', 'Masse']];
+/* keys of the daemon's per-service rates (status method) */
+const SVC = [['temps_reel', _('Real-time')], ['interactif', _('Interactive')], ['streaming', _('Streaming')], ['masse', _('Bulk')]];
 const DIRS = {
-	download: { label: 'Réception', icon: 'down', s: 1, arrow: '↓' },
-	upload: { label: 'Envoi', icon: 'up', s: 2, arrow: '↑' }
+	download: { label: _('Download'), delay: _('Added download delay'), icon: 'down', s: 1, arrow: '↓' },
+	upload: { label: _('Upload'), delay: _('Added upload delay'), icon: 'up', s: 2, arrow: '↑' }
 };
+/* values of the daemon's event fields "why" (release) and "result" (probe) */
+const WHY = { 'sonde': _('probe'), 'demande retombée': _('demand dropped'), 'plafond remonté': _('ceiling back up') };
+const PROBE_RESULT = { 'saturée': _('saturated'), 'identique': _('unchanged'), 'plus haut': _('higher') };
 
 /* Icones Lucide (licence ISC), trait 2 px */
 const ICONS = {
@@ -67,9 +72,20 @@ function S(tag, attrs, parent) {
 	return el;
 }
 
-/* ---------- formats (francais) ---------- */
+/* ---------- formats (language of the LuCI page) ---------- */
+let LANG;
+try {
+	LANG = Intl.getCanonicalLocales(String(document.documentElement.lang || '').replace(/_/g, '-'))[0];
+}
+catch (e) {
+	LANG = undefined;
+}
+const NF0 = new Intl.NumberFormat(LANG, { maximumFractionDigits: 0, useGrouping: false });
+const NF1 = new Intl.NumberFormat(LANG, { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
+const NFT = new Intl.NumberFormat(LANG, { maximumFractionDigits: 3, useGrouping: false });
+
 function num1(v) {
-	return (v >= 100 ? Math.round(v).toString() : v.toFixed(1)).replace('.', ',');
+	return (v >= 100 ? NF0 : NF1).format(v);
 }
 function mbit(k) {
 	if (k == null || isNaN(k)) return '–';
@@ -81,7 +97,7 @@ function mbitParts(k) {
 }
 function hms(t) {
 	const d = new Date(t * 1000);
-	return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+	return d.toLocaleTimeString(LANG, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 function duration(s) {
 	if (s < 60) return s + ' s';
@@ -119,7 +135,7 @@ return view.extend({
 		]);
 	},
 
-	/* ================= rendu initial ================= */
+	/* ================= initial rendering ================= */
 	render(data) {
 		this.points = (data[1] && data[1].points) || [];
 		this.paused = false;
@@ -131,10 +147,10 @@ return view.extend({
 		this.offlineEl = E('div', { 'class': 'hq-offline', 'role': 'alert', 'hidden': true }, [
 			icon('off', 'hq-icon-lg'),
 			E('div', {}, [
-				E('strong', {}, 'Le service homeqos ne répond pas.'),
-				E('div', { 'class': 'hq-meta' }, 'Sans lui, aucune bride ni priorité : le réseau fonctionne normalement, sans protection contre la saturation.')
+				E('strong', {}, _('The homeqos service is not responding.')),
+				E('div', { 'class': 'hq-meta' }, _('Without it there is no clamp and no priority: the network works normally, without protection against saturation.'))
 			]),
-			E('button', { 'class': 'btn cbi-button cbi-button-action hq-btn', 'click': ui.createHandlerFn(this, 'handleStart') }, 'Démarrer le service')
+			E('button', { 'class': 'btn cbi-button cbi-button-action hq-btn', 'click': ui.createHandlerFn(this, 'handleStart') }, _('Start service'))
 		]);
 
 		this.summaryEl = E('div', { 'class': 'hq-summary', 'role': 'status', 'aria-live': 'polite' });
@@ -160,7 +176,7 @@ return view.extend({
 				E('h2', {}, 'homeqos'),
 				this.summaryEl
 			]),
-			E('p', { 'class': 'hq-lead' }, 'Ouvert par défaut : chaque appareil prend tout le débit libre. La bride n\'agit que si la ligne sature vraiment, sens par sens ; les priorités ne jouent qu\'à ce moment-là.'),
+			E('p', { 'class': 'hq-lead' }, _('Open by default: every device gets all the free bandwidth. The clamp only acts when the line really saturates, one direction at a time; priorities only matter then.')),
 			this.offlineEl,
 			kpis,
 			chartPanel,
@@ -188,13 +204,13 @@ return view.extend({
 		c.load = E('span', {});
 		c.meterBar = E('span', {});
 		c.meterMark = E('i', {});
-		c.meter = E('div', { 'class': 'hq-meter', 'role': 'meter', 'aria-valuemin': '0', 'aria-label': 'Retard ajouté en ' + d.label.toLowerCase() }, [c.meterBar, c.meterMark]);
+		c.meter = E('div', { 'class': 'hq-meter', 'role': 'meter', 'aria-valuemin': '0', 'aria-label': d.delay }, [c.meterBar, c.meterMark]);
 		c.delay = E('span', {});
 		c.thr = E('span', {});
 		c.today = E('span', {});
 		c.burst = E('span', {});
 		c.svc = {};
-		const svc = E('div', { 'class': 'hq-svc', 'aria-label': 'Débit par service' },
+		const svc = E('div', { 'class': 'hq-svc', 'aria-label': _('Rate per service') },
 			SVC.map(([k, label]) => E('div', {}, [c.svc[k] = E('b', {}, '–'), label])));
 		this.cards[dir] = c;
 		return E('section', { 'class': 'hq-card hq-dir-' + (dir == 'download' ? 'down' : 'up'), 'aria-label': d.label }, [
@@ -221,9 +237,9 @@ return view.extend({
 		c.devs = E('span', {});
 		c.badge = E('span', { 'class': 'hq-badge' });
 		this.cards.latency = c;
-		return E('section', { 'class': 'hq-card', 'aria-label': 'Latence' }, [
+		return E('section', { 'class': 'hq-card', 'aria-label': _('Latency') }, [
 			E('div', { 'class': 'hq-card-head' }, [
-				E('h3', { 'class': 'hq-card-title' }, [icon('latency'), 'Latence']),
+				E('h3', { 'class': 'hq-card-title' }, [icon('latency'), _('Latency')]),
 				c.badge
 			]),
 			c.big,
@@ -239,18 +255,18 @@ return view.extend({
 			'class': 'btn cbi-button hq-btn',
 			'aria-pressed': 'false',
 			'click': () => this.togglePause()
-		}, [icon('pause'), 'Pause']);
+		}, [icon('pause'), _('Pause')]);
 
 		this.chartEl = E('div', {
 			'class': 'hq-chart',
 			'tabindex': '0',
 			'role': 'img',
-			'aria-label': 'Débits et retards des 5 dernières minutes. Flèches gauche et droite pour parcourir les valeurs.'
+			'aria-label': _('Rates and delays over the last 5 minutes. Use the left and right arrow keys to browse the values.')
 		});
 		this.svgMain = S('svg', { 'height': 210, 'aria-hidden': 'true' });
-		this.lanesTitle = E('div', { 'class': 'hq-sub' }, 'Bride active');
+		this.lanesTitle = E('div', { 'class': 'hq-sub' }, _('Clamp active'));
 		this.svgLanes = S('svg', { 'height': 34, 'aria-hidden': 'true' });
-		this.delayTitle = E('div', { 'class': 'hq-sub' }, 'Retard ajouté par sens (ms)');
+		this.delayTitle = E('div', { 'class': 'hq-sub' }, _('Added delay per direction (ms)'));
 		this.svgDelay = S('svg', { 'height': 96, 'aria-hidden': 'true' });
 		this.tipEl = E('div', { 'class': 'hq-tip', 'hidden': true });
 		this.chartEl.appendChild(this.svgMain);
@@ -267,25 +283,25 @@ return view.extend({
 
 		this.valuesBody = E('tbody', {});
 		this.valuesEl = E('details', { 'class': 'hq-values', 'toggle': () => this.renderValues() }, [
-			E('summary', {}, 'Valeurs des 60 dernières secondes'),
+			E('summary', {}, _('Values of the last 60 seconds')),
 			E('div', { 'class': 'hq-table-wrap' }, E('table', { 'class': 'hq-table' }, [
 				E('thead', {}, E('tr', {}, [
-					E('th', {}, 'Heure'), E('th', { 'class': 'num' }, 'Réception'), E('th', { 'class': 'num' }, 'Bride ↓'),
-					E('th', { 'class': 'num' }, 'Envoi'), E('th', { 'class': 'num' }, 'Bride ↑'),
-					E('th', { 'class': 'num' }, 'Retard ↓'), E('th', { 'class': 'num' }, 'Retard ↑')
+					E('th', {}, _('Time')), E('th', { 'class': 'num' }, _('Download')), E('th', { 'class': 'num' }, _('Clamp ↓')),
+					E('th', { 'class': 'num' }, _('Upload')), E('th', { 'class': 'num' }, _('Clamp ↑')),
+					E('th', { 'class': 'num' }, _('Delay ↓')), E('th', { 'class': 'num' }, _('Delay ↑'))
 				])),
 				this.valuesBody
 			]))
 		]);
 
-		return E('section', { 'class': 'hq-panel', 'aria-label': 'Débit des 5 dernières minutes' }, [
+		return E('section', { 'class': 'hq-panel', 'aria-label': _('Rate over the last 5 minutes') }, [
 			E('div', { 'class': 'hq-panel-head' }, [
-				E('h3', {}, 'Débit — 5 dernières minutes'),
+				E('h3', {}, _('Rate — last 5 minutes')),
 				E('ul', { 'class': 'hq-legend' }, [
-					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-s1' }), 'Réception']),
-					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-s2' }), 'Envoi']),
-					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-ceil' }), 'Plafond de bride']),
-					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-zone' }), 'Bride active'])
+					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-s1' }), _('Download')]),
+					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-s2' }), _('Upload')]),
+					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-ceil' }), _('Clamp ceiling')]),
+					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-zone' }), _('Clamp active')])
 				]),
 				this.pauseBtn
 			]),
@@ -296,22 +312,22 @@ return view.extend({
 
 	renderDevicesPanel() {
 		this.devBody = E('tbody', {});
-		this.devEmpty = E('div', { 'class': 'hq-empty', 'hidden': true }, 'Aucun appareil n\'a échangé de données avec Internet récemment.');
+		this.devEmpty = E('div', { 'class': 'hq-empty', 'hidden': true }, _('No device has exchanged data with the Internet recently.'));
 		this.devToggle = E('button', { 'class': 'btn cbi-button hq-btn', 'click': () => { this.showAll = !this.showAll; this.updateDevices(this.lastDevices); } }, '');
 		this.devCount = E('span', {});
 		this.devLive = E('span', { 'class': 'hq-sr', 'role': 'status', 'aria-live': 'polite' });
-		return E('section', { 'class': 'hq-panel', 'aria-label': 'Appareils actifs' }, [
+		return E('section', { 'class': 'hq-panel', 'aria-label': _('Active devices') }, [
 			E('div', { 'class': 'hq-panel-head' }, [
-				E('h3', {}, 'Appareils actifs'),
-				E('span', { 'class': 'hq-meta' }, 'Le niveau ne compte que lorsque la ligne sature.')
+				E('h3', {}, _('Active devices')),
+				E('span', { 'class': 'hq-meta' }, _('The tier only matters when the line saturates.'))
 			]),
 			E('div', { 'class': 'hq-table-wrap' }, E('table', { 'class': 'hq-table hq-dev' }, [
 				E('thead', {}, E('tr', {}, [
-					E('th', {}, 'Appareil'),
-					E('th', {}, 'Niveau'),
-					E('th', { 'class': 'num' }, [icon('down'), ' Réception']),
-					E('th', { 'class': 'num' }, [icon('up'), ' Envoi']),
-					E('th', { 'class': 'hq-col-rule' }, 'Règle')
+					E('th', {}, _('Device')),
+					E('th', {}, _('Tier')),
+					E('th', { 'class': 'num' }, [icon('down'), ' ', _('Download')]),
+					E('th', { 'class': 'num' }, [icon('up'), ' ', _('Upload')]),
+					E('th', { 'class': 'hq-col-rule' }, _('Rule'))
 				])),
 				this.devBody
 			])),
@@ -324,16 +340,16 @@ return view.extend({
 	renderEventsPanel() {
 		this.evList = E('ul', { 'class': 'hq-events' });
 		this.evToday = E('span', {});
-		return E('section', { 'class': 'hq-panel', 'aria-label': 'Dernières saturations' }, [
+		return E('section', { 'class': 'hq-panel', 'aria-label': _('Recent saturations') }, [
 			E('div', { 'class': 'hq-panel-head' }, [
-				E('h3', {}, 'Dernières saturations'),
+				E('h3', {}, _('Recent saturations')),
 				this.evToday
 			]),
 			this.evList
 		]);
 	},
 
-	/* ================= mises a jour ================= */
+	/* ================= updates ================= */
 	refresh() {
 		this.tick++;
 		const since = this.points.length ? this.points[this.points.length - 1][0] : 0;
@@ -350,7 +366,7 @@ return view.extend({
 
 	handleStart() {
 		return callInit('homeqos', 'start').then(() => {
-			ui.addNotification(null, E('p', 'Service homeqos démarré.'), 'info');
+			ui.addNotification(null, E('p', _('homeqos service started.')), 'info');
 		});
 	},
 
@@ -367,15 +383,19 @@ return view.extend({
 			el.hidden = !online;
 		if (!online) {
 			this.metaEl.textContent = '';
-			this.setBadge(this.summaryEl, 'crit', 'off', 'Service arrêté');
+			this.setBadge(this.summaryEl, 'crit', 'off', _('Service stopped'));
 			return;
 		}
 
 		const clamped = ['download', 'upload'].filter(d => st[d].state == 'clamp');
 		if (!clamped.length)
-			this.setBadge(this.summaryEl, 'ok', 'ok', 'Ligne fluide : aucune bride');
+			this.setBadge(this.summaryEl, 'ok', 'ok', _('Line flowing: no clamp'));
+		else if (clamped.length == 2)
+			this.setBadge(this.summaryEl, 'warn', 'clamp', _('Saturation contained: download and upload clamped'));
+		else if (clamped[0] == 'download')
+			this.setBadge(this.summaryEl, 'warn', 'clamp', _('Saturation contained: download clamped'));
 		else
-			this.setBadge(this.summaryEl, 'warn', 'clamp', 'Saturation contenue : bride en ' + clamped.map(d => DIRS[d].label.toLowerCase()).join(' et '));
+			this.setBadge(this.summaryEl, 'warn', 'clamp', _('Saturation contained: upload clamped'));
 
 		for (const dir of ['download', 'upload']) {
 			const s = st[dir], c = this.cards[dir];
@@ -383,19 +403,19 @@ return view.extend({
 			dom.content(c.big, [v, E('small', {}, unit)]);
 
 			if (s.state == 'clamp' && s.probing)
-				this.setBadge(c.badge, 'info', 'probe', 'Sonde de rafale');
+				this.setBadge(c.badge, 'info', 'probe', _('Burst probe'));
 			else if (s.state == 'clamp')
-				this.setBadge(c.badge, 'warn', 'clamp', 'Bridé');
+				this.setBadge(c.badge, 'warn', 'clamp', _('Clamped'));
 			else
-				this.setBadge(c.badge, 'ok', 'ok', 'Ouvert');
+				this.setBadge(c.badge, 'ok', 'ok', _('Open'));
 
 			if (s.state == 'clamp') {
 				const since = s.since ? duration(Math.max(0, st.time - s.since)) : '';
-				dom.content(c.ceil, ['Bride ', E('b', {}, mbit(s.ceiling)), since ? ' depuis ' + since : '']);
-				c.load.textContent = 'charge ' + s.load + ' %';
+				dom.content(c.ceil, [_('Clamp'), ' ', E('b', {}, mbit(s.ceiling)), since ? ' ' + _('for %s').format(since) : '']);
+				c.load.textContent = _('load %s%%').format(s.load);
 			}
 			else {
-				dom.content(c.ceil, ['Plafond ouvert ', E('b', {}, mbit(s.open_kbit))]);
+				dom.content(c.ceil, [_('Open ceiling'), ' ', E('b', {}, mbit(s.open_kbit))]);
 				c.load.textContent = '';
 			}
 
@@ -407,11 +427,11 @@ return view.extend({
 			c.meter.style.setProperty('--hq-c', s.owd >= thr ? 'var(--hq-crit)' : (s.owd >= thr * 0.6 ? 'var(--hq-warn)' : 'var(--hq-ok)'));
 			c.meter.setAttribute('aria-valuenow', s.owd);
 			c.meter.setAttribute('aria-valuemax', Math.round(scale));
-			c.meter.setAttribute('aria-valuetext', '+' + s.owd + ' ms, seuil ' + thr + ' ms');
-			dom.content(c.delay, ['Retard ajouté ', E('b', {}, '+' + s.owd + ' ms')]);
-			c.thr.textContent = 'seuil ' + thr + ' ms';
-			dom.content(c.today, ['Saturations du jour ', E('b', {}, String(s.clamps_today))]);
-			c.burst.textContent = 'rafale ' + s.burst_ms + ' ms' + (s.burst_probe ? ' · sonde' : '');
+			c.meter.setAttribute('aria-valuetext', _('+%s ms, threshold %s ms').format(s.owd, thr));
+			dom.content(c.delay, [_('Added delay'), ' ', E('b', {}, '+' + s.owd + ' ms')]);
+			c.thr.textContent = _('threshold %s ms').format(thr);
+			dom.content(c.today, [_('Saturations today'), ' ', E('b', {}, String(s.clamps_today))]);
+			c.burst.textContent = _('burst %s ms').format(s.burst_ms) + (s.burst_probe ? ' · ' + _('probe') : '');
 
 			const sv = (st.services && st.services[dir]) || {};
 			for (const [k] of SVC)
@@ -419,24 +439,25 @@ return view.extend({
 		}
 
 		const l = this.cards.latency;
-		dom.content(l.big, [String(st.rtt || '–'), E('small', {}, 'ms aller-retour')]);
-		dom.content(l.base, ['Base ', E('b', {}, (st.rtt_base || '–') + ' ms')]);
-		dom.content(l.devs, ['Appareils actifs ', E('b', {}, String(st.devices_active))]);
+		dom.content(l.big, [String(st.rtt || '–'), E('small', {}, _('ms round trip'))]);
+		dom.content(l.base, [_('Base'), ' ', E('b', {}, (st.rtt_base || '–') + ' ms')]);
+		dom.content(l.devs, [_('Active devices'), ' ', E('b', {}, String(st.devices_active))]);
 		const p = st.probe || {};
-		l.probe.textContent = 'Sonde : ' + (p.kind == 'ts' ? 'horodatages (retard par sens)' : 'aller-retour (repli)') +
-			' · toutes les ' + ((p.interval_ms || 0) / 1000).toString().replace('.', ',') + ' s';
+		l.probe.textContent = _('Probe: %s · every %s s').format(
+			p.kind == 'ts' ? _('timestamps (delay per direction)') : _('round trip (fallback)'),
+			NFT.format((p.interval_ms || 0) / 1000));
 		const alive = (st.reflectors || []).filter(r => r.alive).length;
-		l.refl.textContent = 'Réflecteurs : ' + alive + ' sur ' + (st.reflectors || []).length + ' répondent';
-		dom.content(l.mode, [st.night ? icon('moon') : '', st.night ? ' Mode nuit : seuils relâchés' : 'Mode jour']);
+		l.refl.textContent = _('Reflectors: %d of %d responding').format(alive, (st.reflectors || []).length);
+		dom.content(l.mode, st.night ? [icon('moon'), ' ', _('Night mode: relaxed thresholds')] : [_('Day mode')]);
 		if (p.kind == 'ts' && alive >= 2)
-			this.setBadge(l.badge, 'ok', 'ok', 'Mesure fiable');
+			this.setBadge(l.badge, 'ok', 'ok', _('Reliable measurement'));
 		else if (alive >= 1)
-			this.setBadge(l.badge, 'warn', 'clamp', 'Mesure dégradée');
+			this.setBadge(l.badge, 'warn', 'clamp', _('Degraded measurement'));
 		else
-			this.setBadge(l.badge, 'crit', 'clamp', 'Aucune mesure');
+			this.setBadge(l.badge, 'crit', 'clamp', _('No measurement'));
 
 		this.metaEl.textContent = 'homeqos ' + st.version + ' · ' + st.wan_if + ' → ' + st.lan_if +
-			' · actif depuis ' + duration(st.uptime || 0);
+			' · ' + _('up for %s').format(duration(st.uptime || 0));
 	},
 
 	appendHistory(h) {
@@ -459,12 +480,12 @@ return view.extend({
 	togglePause() {
 		this.paused = !this.paused;
 		this.pauseBtn.setAttribute('aria-pressed', this.paused ? 'true' : 'false');
-		dom.content(this.pauseBtn, this.paused ? [icon('play'), 'Reprendre'] : [icon('pause'), 'Pause']);
+		dom.content(this.pauseBtn, this.paused ? [icon('play'), _('Resume')] : [icon('pause'), _('Pause')]);
 		if (!this.paused)
 			this.drawCharts();
 	},
 
-	/* ================= graphiques (SVG, sans bibliotheque) ================= */
+	/* ================= charts (SVG, no library) ================= */
 	geom() {
 		const w = Math.max(300, this.chartEl.clientWidth || 600);
 		const narrow = w < 520;
@@ -480,7 +501,7 @@ return view.extend({
 		const X = t => g.pl + (t - tStart) / WINDOW_S * (g.w - g.pl - g.pr);
 		this.view = { tStart, tEnd, X, g };
 
-		/* --- debit --- */
+		/* --- rate --- */
 		const H = 210, pt = 20, pb = 22;
 		let maxK = 0;
 		for (const p of P) maxK = Math.max(maxK, p[1], p[2], p[3], p[4]);
@@ -493,7 +514,7 @@ return view.extend({
 		for (const tv of ticks(yMax, 4)) {
 			const y = pt + (1 - tv / yMax) * (H - pt - pb);
 			S('line', { x1: g.pl, x2: g.w - g.pr, y1: y, y2: y }, grid);
-			S('text', { x: g.pl - 6, y: y + 4, 'text-anchor': 'end' }, svg).textContent = num1(tv).replace(',0', '');
+			S('text', { x: g.pl - 6, y: y + 4, 'text-anchor': 'end' }, svg).textContent = NFT.format(tv);
 		}
 		S('text', { x: g.pl - 6, y: 9, 'text-anchor': 'end' }, svg).textContent = 'Mbit/s';
 		S('line', { 'class': 'hq-axis', x1: g.pl, x2: g.w - g.pr, y1: H - pb, y2: H - pb }, svg);
@@ -501,7 +522,7 @@ return view.extend({
 			const x = X(tEnd - m * 60);
 			if (!g.narrow || m % 2 == 0)
 				S('text', { x, y: H - 6, 'text-anchor': m == 5 ? 'start' : (m == 0 ? 'end' : 'middle') }, svg)
-					.textContent = m ? '−' + m + ' min' : 'maintenant';
+					.textContent = m ? '−' + m + ' min' : _('now');
 		}
 
 		const path = (idx, cond) => {
@@ -519,10 +540,10 @@ return view.extend({
 		S('path', { 'class': 'hq-s2', d: path(3) }, svg);
 		S('path', { 'class': 'hq-s1', d: path(1) }, svg);
 
-		/* etiquettes directes en bout de courbe (identite jamais par la couleur seule) */
+		/* direct labels at the end of each line (identity never by colour alone) */
 		if (P.length && !g.narrow) {
 			const last = P[P.length - 1];
-			// deux blocs « nom + valeur » de 24 px : on les ecarte puis on les garde dans le cadre
+			// two 24 px "name + value" blocks: spread them apart, then keep them inside the frame
 			let y1 = Y(last[1]), y2 = Y(last[3]);
 			const top = 12, bottom = H - 24, up = y1 <= y2;
 			let a = Math.min(y1, y2), b = Math.max(y1, y2);
@@ -536,18 +557,18 @@ return view.extend({
 				S('text', { x: lx, y: y - 2, 'class': 'hq-lbl' }, svg).textContent = name;
 				S('text', { x: lx, y: y + 10 }, svg).textContent = val;
 			};
-			lab(y1, 'Réception', mbit(last[1]));
-			lab(y2, 'Envoi', mbit(last[3]));
+			lab(y1, _('Download'), mbit(last[1]));
+			lab(y2, _('Upload'), mbit(last[3]));
 		}
 
-		/* --- bandes « bride active » --- */
+		/* --- "clamp active" lanes --- */
 		const L2 = this.svgLanes;
 		L2.textContent = '';
 		L2.setAttribute('width', g.w);
-		const lanes = [['↓ réception', 2, 3], ['↑ envoi', 4, 19]];
-		for (const [name, idx, y] of lanes) {
+		const lanes = [['↓', 2, 3], ['↑', 4, 19]];
+		for (const [arrow, idx, y] of lanes) {
 			S('rect', { 'class': 'hq-lane-bg', x: g.pl, y, width: g.w - g.pl - g.pr, height: 12, rx: 2 }, L2);
-			S('text', { x: g.pl - 6, y: y + 10, 'text-anchor': 'end' }, L2).textContent = name.split(' ')[0];
+			S('text', { x: g.pl - 6, y: y + 10, 'text-anchor': 'end' }, L2).textContent = arrow;
 			let run = null;
 			const flush = endT => {
 				if (run == null) return;
@@ -565,7 +586,7 @@ return view.extend({
 			if (P.length) flush(P[P.length - 1][0]);
 		}
 
-		/* --- retard par sens --- */
+		/* --- added delay per direction --- */
 		const st = this.status;
 		const thrD = st && st.download ? st.download.threshold_ms : 50;
 		const thrU = st && st.upload ? st.upload.threshold_ms : 50;
@@ -583,7 +604,8 @@ return view.extend({
 			S('line', { x1: g.pl, x2: g.w - g.pr, y1: DY(tv), y2: DY(tv) }, dg);
 			S('text', { x: g.pl - 6, y: DY(tv) + 4, 'text-anchor': 'end' }, D).textContent = String(Math.round(tv));
 		}
-		const thrs = thrD == thrU ? [[thrD, 'seuil ' + thrD + ' ms']] : [[thrD, 'seuil ↓ ' + thrD + ' ms'], [thrU, 'seuil ↑ ' + thrU + ' ms']];
+		const thrs = thrD == thrU ? [[thrD, _('threshold %s ms').format(thrD)]]
+			: [[thrD, _('threshold ↓ %s ms').format(thrD)], [thrU, _('threshold ↑ %s ms').format(thrU)]];
 		for (const [v, label] of thrs) {
 			S('line', { 'class': 'hq-thr', x1: g.pl, x2: g.w - g.pr, y1: DY(v), y2: DY(v) }, D);
 			if (!g.narrow)
@@ -661,11 +683,11 @@ return view.extend({
 		]);
 		dom.content(this.tipEl, [
 			E('div', { 'class': 'hq-tip-t' }, hms(p[0])),
-			row('--hq-s1', 'Réception', mbit(p[1])),
-			p[2] > 0 ? row('', 'plafond de bride ↓', mbit(p[2])) : '',
-			row('--hq-s2', 'Envoi', mbit(p[3])),
-			p[4] > 0 ? row('', 'plafond de bride ↑', mbit(p[4])) : '',
-			row('', 'Retard ↓ / ↑', '+' + p[5] + ' / +' + p[6] + ' ms')
+			row('--hq-s1', _('Download'), mbit(p[1])),
+			p[2] > 0 ? row('', _('clamp ceiling ↓'), mbit(p[2])) : '',
+			row('--hq-s2', _('Upload'), mbit(p[3])),
+			p[4] > 0 ? row('', _('clamp ceiling ↑'), mbit(p[4])) : '',
+			row('', _('Delay ↓ / ↑'), '+' + p[5] + ' / +' + p[6] + ' ms')
 		]);
 		this.tipEl.hidden = false;
 		const tw = this.tipEl.offsetWidth;
@@ -689,7 +711,7 @@ return view.extend({
 		dom.content(this.valuesBody, rows);
 	},
 
-	/* ================= appareils ================= */
+	/* ================= devices ================= */
 	updateDevices(res) {
 		if (!res || !res.devices)
 			return;
@@ -700,8 +722,9 @@ return view.extend({
 		const maxRate = Math.max(1, ...list.map(d => Math.max(d.dl, d.ul)));
 
 		this.devEmpty.hidden = list.length > 0;
-		this.devCount.textContent = active.length + ' actif' + (active.length > 1 ? 's' : '') + ' · ' + all.length + ' vu' + (all.length > 1 ? 's' : '') + ' (15 min)';
-		this.devToggle.textContent = this.showAll ? 'Actifs seulement' : 'Tous les appareils vus';
+		this.devCount.textContent = N_(active.length, '%d active device', '%d active devices').format(active.length) + ' · ' +
+			N_(all.length, '%d device seen (15 min)', '%d devices seen (15 min)').format(all.length);
+		this.devToggle.textContent = this.showAll ? _('Active only') : _('All devices seen');
 
 		const focusInside = this.devBody.contains(document.activeElement);
 		const seen = {};
@@ -729,7 +752,7 @@ return view.extend({
 		r.sub = E('span', { 'class': 'hq-dev-sub' });
 		r.sel = E('select', {
 			'class': 'cbi-input-select hq-tier',
-			'aria-label': 'Niveau de ' + d.ip,
+			'aria-label': _('Tier of %s').format(d.ip),
 			'change': ev => this.changeTier(r, ev.target.value)
 		}, TIERS.map(([v, l]) => E('option', { 'value': v }, l)));
 		r.saved = E('span', { 'class': 'hq-saved' });
@@ -754,8 +777,8 @@ return view.extend({
 	fillDevRow(r, d, maxRate) {
 		r.name.textContent = d.name || d.ip;
 		dom.content(r.tags, [
-			d.realtime ? E('span', { 'class': 'hq-tag', 'title': 'Toujours traité en temps réel' }, 'temps réel') : '',
-			d.server ? E('span', { 'class': 'hq-tag', 'title': 'Ses gros transferts passent en « masse »' }, 'serveur') : ''
+			d.realtime ? E('span', { 'class': 'hq-tag', 'title': _('Always treated as real-time') }, _('real-time')) : '',
+			d.server ? E('span', { 'class': 'hq-tag', 'title': _('Its large transfers go to “bulk”') }, _('server')) : ''
 		]);
 		dom.content(r.sub, [d.ip, d.mac ? E('span', { 'class': 'hq-dev-mac' }, [' · ' + d.mac]) : '']);
 		if (!r.busy && document.activeElement !== r.sel)
@@ -772,16 +795,16 @@ return view.extend({
 	changeTier(r, tier) {
 		r.busy = true;
 		r.sel.disabled = true;
-		r.saved.textContent = 'enregistrement…';
+		r.saved.textContent = _('saving…');
 		return callSetDevice(r.ip, tier).then(res => {
 			if (!res || res.error)
-				throw new Error(res ? res.error : 'pas de réponse');
-			r.saved.textContent = 'enregistré';
-			this.devLive.textContent = 'Niveau de ' + r.ip + ' enregistré : ' + TIERS.find(t => t[0] == tier)[1];
+				throw new Error(res ? res.error : _('no response'));
+			r.saved.textContent = _('saved');
+			this.devLive.textContent = _('Tier of %s saved: %s').format(r.ip, TIERS.find(t => t[0] == tier)[1]);
 			window.setTimeout(() => { r.saved.textContent = ''; }, 2500);
 		}).catch(err => {
 			r.saved.textContent = '';
-			ui.addNotification(null, E('p', 'Impossible d\'enregistrer le niveau de ' + r.ip + ' : ' + err.message), 'danger');
+			ui.addNotification(null, E('p', _('Unable to save the tier of %s: %s').format(r.ip, err.message)), 'danger');
 		}).finally(() => {
 			r.busy = false;
 			r.sel.disabled = false;
@@ -789,22 +812,34 @@ return view.extend({
 		});
 	},
 
-	/* ================= evenements ================= */
+	/* ================= events ================= */
+	eventText(e) {
+		const d = DIRS[e.dir] ? DIRS[e.dir].label : e.dir;
+		const mb = k => NF1.format((k || 0) / 1000) + ' Mbit/s';
+		if (e.type == 'clamp')
+			return _('%s: saturation (+%d ms) at %s, clamped to %s').format(d, e.delay_ms, mb(e.thr), mb(e.ceiling));
+		if (e.type == 'release')
+			return _('%s: clamp lifted (%s) after %d s').format(d, WHY[e.why] || e.why, Math.floor((e.duration_ms || 0) / 1000));
+		if (e.type == 'probe')
+			return _('%s: burst probe %s (peak %s), clamp %s').format(d, PROBE_RESULT[e.result] || e.result, mb(e.peak), mb(e.ceiling));
+		return e.text || String(e.type);
+	},
+
 	updateEvents(res) {
 		if (!res || !res.events)
 			return;
 		const ev = res.events.slice(-12).reverse();
 		const t = res.today && res.today.clamps ? res.today.clamps : { download: 0, upload: 0 };
 		this.evToday.className = 'hq-meta';
-		this.evToday.textContent = 'aujourd\'hui : ↓ ' + t.download + ' · ↑ ' + t.upload;
+		this.evToday.textContent = _('today: ↓ %d · ↑ %d').format(t.download, t.upload);
 		if (!ev.length) {
-			dom.content(this.evList, E('li', { 'class': 'hq-empty', 'style': 'display:block' }, 'Aucune saturation depuis le démarrage du service.'));
+			dom.content(this.evList, E('li', { 'class': 'hq-empty', 'style': 'display:block' }, _('No saturation since the service started.')));
 			return;
 		}
 		dom.content(this.evList, ev.map(e => E('li', { 'class': 'hq-ev-' + e.type }, [
 			E('time', { 'datetime': new Date(e.t * 1000).toISOString() }, hms(e.t)),
 			icon(e.type == 'clamp' ? 'clamp' : (e.type == 'probe' ? 'probe' : 'ok')),
-			E('span', {}, e.text.charAt(0).toUpperCase() + e.text.slice(1))
+			E('span', {}, this.eventText(e))
 		])));
 	}
 });

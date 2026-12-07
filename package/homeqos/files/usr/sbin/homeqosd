@@ -14,7 +14,13 @@ import * as config from 'homeqos.config';
 import * as shaper from 'homeqos.shaper';
 import * as probe from 'homeqos.probe';
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
+
+if (ARGV[0] == '-v' || ARGV[0] == '--version') {
+	print('homeqosd ', VERSION, '\n');
+	exit(0);
+}
+
 const TICK_MS = 500;
 const DIRS = ['download', 'upload'];
 const DIR_FR = { download: 'réception', upload: 'envoi' };
