@@ -1,0 +1,31 @@
+{
+	"admin/network/homeqos": {
+		"title": "Anti-saturation",
+		"order": 58,
+		"action": {
+			"type": "alias",
+			"path": "admin/network/homeqos/dashboard"
+		},
+		"depends": {
+			"acl": [ "luci-app-homeqos" ]
+		}
+	},
+
+	"admin/network/homeqos/dashboard": {
+		"title": "Tableau de bord",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "homeqos/dashboard"
+		}
+	},
+
+	"admin/network/homeqos/settings": {
+		"title": "Réglages",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "homeqos/settings"
+		}
+	}
+}

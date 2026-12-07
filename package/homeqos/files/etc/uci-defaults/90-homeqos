@@ -1,0 +1,107 @@
+#!/bin/sh
+# homeqos : premiere installation.
+#  - reprend /etc/homeqos.conf (homeqos v1, script ash) s'il existe : interfaces,
+#    bornes, seuils, appareils prioritaires / secondaires / temps reel / serveurs,
+#    appareils connus, ports ;
+#  - sinon, detecte l'interface WAN.
+# HQ_CONFDIR : autre repertoire UCI (essais).
+
+UCI="uci -q${HQ_CONFDIR:+ -c $HQ_CONFDIR}"
+V1=${HQ_V1_CONF:-/etc/homeqos.conf}
+
+[ -n "$($UCI get homeqos.main)" ] || exit 0
+[ -z "$($UCI get homeqos.main.migrated)" ] || exit 0
+
+set_wan_auto() {
+	local dev
+	dev=$(ubus call network.interface.wan status 2>/dev/null | jsonfilter -q -e '@.l3_device')
+	[ -n "$dev" ] && $UCI set homeqos.main.wan_if="$dev"
+}
+
+# nom lisible : bail statique, puis bail dynamique, sinon l'adresse
+name_of() {
+	local ip="$1" s n=""
+	for s in $($UCI show dhcp | sed -n "s/^dhcp\.\([^.]*\)\.ip='$ip'$/\1/p"); do
+		n=$($UCI get "dhcp.$s.name")
+		[ -n "$n" ] && break
+	done
+	[ -z "$n" ] && [ -f /tmp/dhcp.leases ] && n=$(awk -v ip="$ip" '$3==ip && $4!="*" {print $4; exit}' /tmp/dhcp.leases)
+	echo "${n:-$ip}"
+}
+
+in_list() {
+	local x
+	for x in $2; do [ "$x" = "$1" ] && return 0; done
+	return 1
+}
+
+add_list() {
+	# $1 = option ; $2 = valeurs separees par des espaces ou des virgules
+	local v
+	$UCI delete "$1"
+	for v in $(echo "$2" | tr ',' ' '); do
+		$UCI add_list "$1=$v"
+	done
+}
+
+migrate_v1() {
+	# shellcheck disable=SC1090
+	. "$V1"
+	[ -n "$WAN_IF" ] && $UCI set homeqos.main.wan_if="$WAN_IF"
+	[ -n "$LAN_IF" ] && $UCI set homeqos.main.lan_if="$LAN_IF"
+	[ -n "$NIGHT" ] && $UCI set homeqos.main.night="$NIGHT"
+	[ -n "$DL_MAX" ] && $UCI set homeqos.download.open_kbit="$DL_MAX"
+	[ -n "$DL_MIN" ] && $UCI set homeqos.download.min_kbit="$DL_MIN"
+	[ -n "$UL_MAX" ] && $UCI set homeqos.upload.open_kbit="$UL_MAX"
+	[ -n "$UL_MIN" ] && $UCI set homeqos.upload.min_kbit="$UL_MIN"
+	if [ -n "$DELAY_HIGH" ]; then
+		$UCI set homeqos.download.sat_delay_ms="$DELAY_HIGH"
+		$UCI set homeqos.upload.sat_delay_ms="$DELAY_HIGH"
+	fi
+	if [ -n "$NIGHT_DELAY_HIGH" ]; then
+		$UCI set homeqos.download.sat_delay_night_ms="$NIGHT_DELAY_HIGH"
+		$UCI set homeqos.upload.sat_delay_night_ms="$NIGHT_DELAY_HIGH"
+	fi
+
+	local c=homeqos.classes
+	[ -n "$SVC_SPEC" ] && $UCI set $c.svc_spec="$SVC_SPEC"
+	[ -n "$TIER_RATE" ] && $UCI set $c.tier_rate="$TIER_RATE"
+	[ -n "$SERVER_BYTES" ] && $UCI set $c.server_bytes="$SERVER_BYTES"
+	[ -n "$UL_STREAM_BYTES" ] && $UCI set $c.ul_stream_bytes="$UL_STREAM_BYTES"
+	[ -n "$UL_BULK_BYTES" ] && $UCI set $c.ul_bulk_bytes="$UL_BULK_BYTES"
+	[ -n "$DL_STREAM_BYTES" ] && $UCI set $c.dl_stream_bytes="$DL_STREAM_BYTES"
+	[ -n "$DL_BULK_BYTES" ] && $UCI set $c.dl_bulk_bytes="$DL_BULK_BYTES"
+	[ -n "$HTTP_BULK_BYTES" ] && $UCI set $c.http_bulk_bytes="$HTTP_BULK_BYTES"
+	[ -n "$RT_UDP_PORTS" ] && add_list $c.rt_udp_port "$RT_UDP_PORTS"
+	[ -n "$BULK_PORTS" ] && add_list $c.bulk_port "$BULK_PORTS"
+	[ -n "$KNOWN_HOSTS" ] && add_list $c.known "$KNOWN_HOSTS"
+
+	# un appareil par adresse citee dans les groupes v1
+	local ip tier s seen=""
+	for ip in $PRIO_HOSTS $LOW_HOSTS $RT_HOSTS $SERVER_HOSTS; do
+		in_list "$ip" "$seen" && continue
+		seen="$seen $ip"
+		tier=normal
+		in_list "$ip" "$PRIO_HOSTS" && tier=prio
+		in_list "$ip" "$LOW_HOSTS" && tier=low
+		s=$($UCI add homeqos device)
+		case "$ip" in
+			*-*) $UCI set homeqos.$s.name="Plage $ip" ;;
+			*) $UCI set homeqos.$s.name="$(name_of "$ip")" ;;
+		esac
+		$UCI set homeqos.$s.ip="$ip"
+		$UCI set homeqos.$s.tier="$tier"
+		in_list "$ip" "$RT_HOSTS" && $UCI set homeqos.$s.realtime=1
+		in_list "$ip" "$SERVER_HOSTS" && $UCI set homeqos.$s.server=1
+	done
+	$UCI set homeqos.main.migrated="$V1"
+}
+
+if [ -f "$V1" ]; then
+	migrate_v1
+else
+	set_wan_auto
+	$UCI set homeqos.main.migrated=defaults
+fi
+$UCI commit homeqos
+exit 0

@@ -1,0 +1,22 @@
+# Liste blanche : seul ce qui est nomme ici est publie.
+# Tout le reste (ancienne version, notes internes, cle privee, paquets construits) reste local.
+/*
+!/.gitignore
+!/.github/
+!/README.md
+!/LICENSE
+!/package/
+!/design-system/
+!/build/
+/build/*
+!/build/build-apk.sh
+!/build/mkfeed.sh
+!/build/publier-feed.sh
+!/build/keys/
+/build/keys/*
+!/build/keys/homeqos.pem
+!/build/keys/LISEZMOI.txt
+!/outils/
+/outils/banc-luci/index.html
+*.key.pem
+*.apk

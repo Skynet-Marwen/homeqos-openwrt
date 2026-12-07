@@ -1,0 +1,810 @@
+'use strict';
+'require view';
+'require rpc';
+'require poll';
+'require ui';
+'require dom';
+
+/*
+ * homeqos — tableau de bord.
+ * Etat par sens, debit 5 min (bride en pointilles + bandes « bride active »),
+ * retard par sens avec seuil, appareils actifs (niveau modifiable sur place),
+ * dernieres saturations. Rafraichi chaque seconde sans saut de mise en page.
+ */
+
+const callStatus = rpc.declare({ object: 'homeqos', method: 'status' });
+const callHistory = rpc.declare({ object: 'homeqos', method: 'history', params: ['since'] });
+const callDevices = rpc.declare({ object: 'homeqos', method: 'devices' });
+const callEvents = rpc.declare({ object: 'homeqos', method: 'events' });
+const callSetDevice = rpc.declare({ object: 'homeqos', method: 'set_device', params: ['ip', 'tier'] });
+const callInit = rpc.declare({ object: 'luci', method: 'setInitAction', params: ['name', 'action'], expect: { result: false } });
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const WINDOW_S = 300;
+const TIERS = [['prio', 'Prioritaire'], ['normal', 'Normal'], ['low', 'Secondaire']];
+const RULES = {
+	appareil: ['réglé', 'Niveau réglé pour cet appareil'],
+	plage: ['plage', 'Niveau hérité d\'une plage d\'adresses'],
+	connu: ['connu', 'Appareil connu (bail statique) : niveau par défaut'],
+	inconnu: ['inconnu', 'Appareil inconnu : niveau des inconnus']
+};
+const SVC = [['temps_reel', 'Temps réel'], ['interactif', 'Interactif'], ['streaming', 'Streaming'], ['masse', 'Masse']];
+const DIRS = {
+	download: { label: 'Réception', icon: 'down', s: 1, arrow: '↓' },
+	upload: { label: 'Envoi', icon: 'up', s: 2, arrow: '↑' }
+};
+
+/* Icones Lucide (licence ISC), trait 2 px */
+const ICONS = {
+	down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+	up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+	ok: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+	clamp: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+	probe: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+	latency: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
+	pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+	play: '<path d="M6 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 6 4.5z"/>',
+	off: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
+	moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'
+};
+
+function icon(name, cls) {
+	const s = document.createElementNS(SVG_NS, 'svg');
+	s.setAttribute('viewBox', '0 0 24 24');
+	s.setAttribute('class', 'hq-icon' + (cls ? ' ' + cls : ''));
+	s.setAttribute('aria-hidden', 'true');
+	s.setAttribute('focusable', 'false');
+	s.innerHTML = ICONS[name];
+	return s;
+}
+
+function S(tag, attrs, parent) {
+	const el = document.createElementNS(SVG_NS, tag);
+	for (const k in (attrs || {}))
+		el.setAttribute(k, attrs[k]);
+	if (parent)
+		parent.appendChild(el);
+	return el;
+}
+
+/* ---------- formats (francais) ---------- */
+function num1(v) {
+	return (v >= 100 ? Math.round(v).toString() : v.toFixed(1)).replace('.', ',');
+}
+function mbit(k) {
+	if (k == null || isNaN(k)) return '–';
+	return k >= 1000 ? num1(k / 1000) + ' Mbit/s' : Math.round(k) + ' kbit/s';
+}
+function mbitParts(k) {
+	if (k >= 1000) return [num1(k / 1000), 'Mbit/s'];
+	return [String(Math.round(k || 0)), 'kbit/s'];
+}
+function hms(t) {
+	const d = new Date(t * 1000);
+	return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+function duration(s) {
+	if (s < 60) return s + ' s';
+	if (s < 3600) return Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+	return Math.floor(s / 3600) + ' h ' + Math.floor((s % 3600) / 60) + ' min';
+}
+function niceMax(v) {
+	if (!(v > 0)) return 1;
+	const p = Math.pow(10, Math.floor(Math.log10(v)));
+	for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10])
+		if (m * p >= v) return m * p;
+	return 10 * p;
+}
+function ticks(max, n) {
+	const raw = max / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+	let step = p;
+	for (const m of [1, 2, 2.5, 5, 10])
+		if (m * p >= raw) { step = m * p; break; }
+	const out = [];
+	for (let v = 0; v <= max + 1e-9; v += step) out.push(+v.toFixed(6));
+	return out;
+}
+
+return view.extend({
+	handleSave: null,
+	handleSaveApply: null,
+	handleReset: null,
+
+	load() {
+		return Promise.all([
+			L.resolveDefault(callStatus(), null),
+			L.resolveDefault(callHistory(0), null),
+			L.resolveDefault(callDevices(), null),
+			L.resolveDefault(callEvents(), null)
+		]);
+	},
+
+	/* ================= rendu initial ================= */
+	render(data) {
+		this.points = (data[1] && data[1].points) || [];
+		this.paused = false;
+		this.hover = null;
+		this.devRows = {};
+		this.showAll = false;
+		this.tick = 0;
+
+		this.offlineEl = E('div', { 'class': 'hq-offline', 'role': 'alert', 'hidden': true }, [
+			icon('off', 'hq-icon-lg'),
+			E('div', {}, [
+				E('strong', {}, 'Le service homeqos ne répond pas.'),
+				E('div', { 'class': 'hq-meta' }, 'Sans lui, aucune bride ni priorité : le réseau fonctionne normalement, sans protection contre la saturation.')
+			]),
+			E('button', { 'class': 'btn cbi-button cbi-button-action hq-btn', 'click': ui.createHandlerFn(this, 'handleStart') }, 'Démarrer le service')
+		]);
+
+		this.summaryEl = E('div', { 'class': 'hq-summary', 'role': 'status', 'aria-live': 'polite' });
+		this.metaEl = E('div', { 'class': 'hq-meta' });
+
+		this.cards = {};
+		const kpis = E('div', { 'class': 'hq-kpis' }, [
+			this.renderDirCard('download'),
+			this.renderDirCard('upload'),
+			this.renderLatencyCard()
+		]);
+
+		const chartPanel = this.renderChartPanel();
+		const cols = E('div', { 'class': 'hq-cols' }, [
+			this.renderDevicesPanel(),
+			this.renderEventsPanel()
+		]);
+		this.dataEls = [kpis, chartPanel, cols];
+
+		const root = E('div', { 'class': 'hq-root' }, [
+			E('link', { 'rel': 'stylesheet', 'href': L.resource('homeqos/homeqos.css') }),
+			E('div', { 'class': 'hq-head' }, [
+				E('h2', {}, 'homeqos'),
+				this.summaryEl
+			]),
+			E('p', { 'class': 'hq-lead' }, 'Ouvert par défaut : chaque appareil prend tout le débit libre. La bride n\'agit que si la ligne sature vraiment, sens par sens ; les priorités ne jouent qu\'à ce moment-là.'),
+			this.offlineEl,
+			kpis,
+			chartPanel,
+			cols,
+			this.metaEl
+		]);
+
+		this.updateStatus(data[0]);
+		this.updateDevices(data[2]);
+		this.updateEvents(data[3]);
+		requestAnimationFrame(() => this.drawCharts());
+
+		this.resizeObs = new ResizeObserver(() => this.drawCharts());
+		this.resizeObs.observe(this.chartEl);
+		poll.add(L.bind(this.refresh, this), 1);
+		return root;
+	},
+
+	renderDirCard(dir) {
+		const d = DIRS[dir];
+		const c = {};
+		c.badge = E('span', { 'class': 'hq-badge' });
+		c.big = E('div', { 'class': 'hq-big' });
+		c.ceil = E('span', {});
+		c.load = E('span', {});
+		c.meterBar = E('span', {});
+		c.meterMark = E('i', {});
+		c.meter = E('div', { 'class': 'hq-meter', 'role': 'meter', 'aria-valuemin': '0', 'aria-label': 'Retard ajouté en ' + d.label.toLowerCase() }, [c.meterBar, c.meterMark]);
+		c.delay = E('span', {});
+		c.thr = E('span', {});
+		c.today = E('span', {});
+		c.burst = E('span', {});
+		c.svc = {};
+		const svc = E('div', { 'class': 'hq-svc', 'aria-label': 'Débit par service' },
+			SVC.map(([k, label]) => E('div', {}, [c.svc[k] = E('b', {}, '–'), label])));
+		this.cards[dir] = c;
+		return E('section', { 'class': 'hq-card hq-dir-' + (dir == 'download' ? 'down' : 'up'), 'aria-label': d.label }, [
+			E('div', { 'class': 'hq-card-head' }, [
+				E('h3', { 'class': 'hq-card-title' }, [icon(d.icon), d.label]),
+				c.badge
+			]),
+			c.big,
+			E('div', { 'class': 'hq-line' }, [c.ceil, c.load]),
+			c.meter,
+			E('div', { 'class': 'hq-line' }, [c.delay, c.thr]),
+			E('div', { 'class': 'hq-line' }, [c.today, c.burst]),
+			svc
+		]);
+	},
+
+	renderLatencyCard() {
+		const c = {};
+		c.big = E('div', { 'class': 'hq-big' });
+		c.base = E('span', {});
+		c.probe = E('span', {});
+		c.refl = E('span', {});
+		c.mode = E('span', {});
+		c.devs = E('span', {});
+		c.badge = E('span', { 'class': 'hq-badge' });
+		this.cards.latency = c;
+		return E('section', { 'class': 'hq-card', 'aria-label': 'Latence' }, [
+			E('div', { 'class': 'hq-card-head' }, [
+				E('h3', { 'class': 'hq-card-title' }, [icon('latency'), 'Latence']),
+				c.badge
+			]),
+			c.big,
+			E('div', { 'class': 'hq-line' }, [c.base, c.devs]),
+			E('div', { 'class': 'hq-line' }, [c.probe]),
+			E('div', { 'class': 'hq-line' }, [c.refl]),
+			E('div', { 'class': 'hq-line' }, [c.mode])
+		]);
+	},
+
+	renderChartPanel() {
+		this.pauseBtn = E('button', {
+			'class': 'btn cbi-button hq-btn',
+			'aria-pressed': 'false',
+			'click': () => this.togglePause()
+		}, [icon('pause'), 'Pause']);
+
+		this.chartEl = E('div', {
+			'class': 'hq-chart',
+			'tabindex': '0',
+			'role': 'img',
+			'aria-label': 'Débits et retards des 5 dernières minutes. Flèches gauche et droite pour parcourir les valeurs.'
+		});
+		this.svgMain = S('svg', { 'height': 210, 'aria-hidden': 'true' });
+		this.lanesTitle = E('div', { 'class': 'hq-sub' }, 'Bride active');
+		this.svgLanes = S('svg', { 'height': 34, 'aria-hidden': 'true' });
+		this.delayTitle = E('div', { 'class': 'hq-sub' }, 'Retard ajouté par sens (ms)');
+		this.svgDelay = S('svg', { 'height': 96, 'aria-hidden': 'true' });
+		this.tipEl = E('div', { 'class': 'hq-tip', 'hidden': true });
+		this.chartEl.appendChild(this.svgMain);
+		this.chartEl.appendChild(this.lanesTitle);
+		this.chartEl.appendChild(this.svgLanes);
+		this.chartEl.appendChild(this.delayTitle);
+		this.chartEl.appendChild(this.svgDelay);
+		this.chartEl.appendChild(this.tipEl);
+
+		this.chartEl.addEventListener('pointermove', ev => this.onPointer(ev));
+		this.chartEl.addEventListener('pointerleave', () => { this.hover = null; this.drawHover(); });
+		this.chartEl.addEventListener('keydown', ev => this.onKey(ev));
+		this.chartEl.addEventListener('blur', () => { this.hover = null; this.drawHover(); });
+
+		this.valuesBody = E('tbody', {});
+		this.valuesEl = E('details', { 'class': 'hq-values', 'toggle': () => this.renderValues() }, [
+			E('summary', {}, 'Valeurs des 60 dernières secondes'),
+			E('div', { 'class': 'hq-table-wrap' }, E('table', { 'class': 'hq-table' }, [
+				E('thead', {}, E('tr', {}, [
+					E('th', {}, 'Heure'), E('th', { 'class': 'num' }, 'Réception'), E('th', { 'class': 'num' }, 'Bride ↓'),
+					E('th', { 'class': 'num' }, 'Envoi'), E('th', { 'class': 'num' }, 'Bride ↑'),
+					E('th', { 'class': 'num' }, 'Retard ↓'), E('th', { 'class': 'num' }, 'Retard ↑')
+				])),
+				this.valuesBody
+			]))
+		]);
+
+		return E('section', { 'class': 'hq-panel', 'aria-label': 'Débit des 5 dernières minutes' }, [
+			E('div', { 'class': 'hq-panel-head' }, [
+				E('h3', {}, 'Débit — 5 dernières minutes'),
+				E('ul', { 'class': 'hq-legend' }, [
+					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-s1' }), 'Réception']),
+					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-s2' }), 'Envoi']),
+					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-ceil' }), 'Plafond de bride']),
+					E('li', {}, [E('span', { 'class': 'hq-sw hq-sw-zone' }), 'Bride active'])
+				]),
+				this.pauseBtn
+			]),
+			this.chartEl,
+			this.valuesEl
+		]);
+	},
+
+	renderDevicesPanel() {
+		this.devBody = E('tbody', {});
+		this.devEmpty = E('div', { 'class': 'hq-empty', 'hidden': true }, 'Aucun appareil n\'a échangé de données avec Internet récemment.');
+		this.devToggle = E('button', { 'class': 'btn cbi-button hq-btn', 'click': () => { this.showAll = !this.showAll; this.updateDevices(this.lastDevices); } }, '');
+		this.devCount = E('span', {});
+		this.devLive = E('span', { 'class': 'hq-sr', 'role': 'status', 'aria-live': 'polite' });
+		return E('section', { 'class': 'hq-panel', 'aria-label': 'Appareils actifs' }, [
+			E('div', { 'class': 'hq-panel-head' }, [
+				E('h3', {}, 'Appareils actifs'),
+				E('span', { 'class': 'hq-meta' }, 'Le niveau ne compte que lorsque la ligne sature.')
+			]),
+			E('div', { 'class': 'hq-table-wrap' }, E('table', { 'class': 'hq-table hq-dev' }, [
+				E('thead', {}, E('tr', {}, [
+					E('th', {}, 'Appareil'),
+					E('th', {}, 'Niveau'),
+					E('th', { 'class': 'num' }, [icon('down'), ' Réception']),
+					E('th', { 'class': 'num' }, [icon('up'), ' Envoi']),
+					E('th', { 'class': 'hq-col-rule' }, 'Règle')
+				])),
+				this.devBody
+			])),
+			this.devEmpty,
+			E('div', { 'class': 'hq-foot' }, [this.devCount, this.devToggle]),
+			this.devLive
+		]);
+	},
+
+	renderEventsPanel() {
+		this.evList = E('ul', { 'class': 'hq-events' });
+		this.evToday = E('span', {});
+		return E('section', { 'class': 'hq-panel', 'aria-label': 'Dernières saturations' }, [
+			E('div', { 'class': 'hq-panel-head' }, [
+				E('h3', {}, 'Dernières saturations'),
+				this.evToday
+			]),
+			this.evList
+		]);
+	},
+
+	/* ================= mises a jour ================= */
+	refresh() {
+		this.tick++;
+		const since = this.points.length ? this.points[this.points.length - 1][0] : 0;
+		const jobs = [
+			L.resolveDefault(callStatus(), null).then(st => this.updateStatus(st)),
+			L.resolveDefault(callHistory(since), null).then(h => this.appendHistory(h))
+		];
+		if (this.tick % 2 == 0)
+			jobs.push(L.resolveDefault(callDevices(), null).then(d => this.updateDevices(d)));
+		if (this.tick % 5 == 0)
+			jobs.push(L.resolveDefault(callEvents(), null).then(e => this.updateEvents(e)));
+		return Promise.all(jobs);
+	},
+
+	handleStart() {
+		return callInit('homeqos', 'start').then(() => {
+			ui.addNotification(null, E('p', 'Service homeqos démarré.'), 'info');
+		});
+	},
+
+	setBadge(el, kind, ico, text) {
+		el.className = 'hq-badge hq-' + kind;
+		dom.content(el, [icon(ico), text]);
+	},
+
+	updateStatus(st) {
+		this.status = st;
+		const online = !!(st && st.download);
+		this.offlineEl.hidden = online;
+		for (const el of this.dataEls)
+			el.hidden = !online;
+		if (!online) {
+			this.metaEl.textContent = '';
+			this.setBadge(this.summaryEl, 'crit', 'off', 'Service arrêté');
+			return;
+		}
+
+		const clamped = ['download', 'upload'].filter(d => st[d].state == 'clamp');
+		if (!clamped.length)
+			this.setBadge(this.summaryEl, 'ok', 'ok', 'Ligne fluide : aucune bride');
+		else
+			this.setBadge(this.summaryEl, 'warn', 'clamp', 'Saturation contenue : bride en ' + clamped.map(d => DIRS[d].label.toLowerCase()).join(' et '));
+
+		for (const dir of ['download', 'upload']) {
+			const s = st[dir], c = this.cards[dir];
+			const [v, unit] = mbitParts(s.thr);
+			dom.content(c.big, [v, E('small', {}, unit)]);
+
+			if (s.state == 'clamp' && s.probing)
+				this.setBadge(c.badge, 'info', 'probe', 'Sonde de rafale');
+			else if (s.state == 'clamp')
+				this.setBadge(c.badge, 'warn', 'clamp', 'Bridé');
+			else
+				this.setBadge(c.badge, 'ok', 'ok', 'Ouvert');
+
+			if (s.state == 'clamp') {
+				const since = s.since ? duration(Math.max(0, st.time - s.since)) : '';
+				dom.content(c.ceil, ['Bride ', E('b', {}, mbit(s.ceiling)), since ? ' depuis ' + since : '']);
+				c.load.textContent = 'charge ' + s.load + ' %';
+			}
+			else {
+				dom.content(c.ceil, ['Plafond ouvert ', E('b', {}, mbit(s.open_kbit))]);
+				c.load.textContent = '';
+			}
+
+			const thr = s.threshold_ms || 50;
+			const scale = thr * 1.5;
+			const pct = Math.min(100, Math.max(0, s.owd / scale * 100));
+			c.meterBar.style.width = pct.toFixed(1) + '%';
+			c.meterMark.style.left = (thr / scale * 100).toFixed(1) + '%';
+			c.meter.style.setProperty('--hq-c', s.owd >= thr ? 'var(--hq-crit)' : (s.owd >= thr * 0.6 ? 'var(--hq-warn)' : 'var(--hq-ok)'));
+			c.meter.setAttribute('aria-valuenow', s.owd);
+			c.meter.setAttribute('aria-valuemax', Math.round(scale));
+			c.meter.setAttribute('aria-valuetext', '+' + s.owd + ' ms, seuil ' + thr + ' ms');
+			dom.content(c.delay, ['Retard ajouté ', E('b', {}, '+' + s.owd + ' ms')]);
+			c.thr.textContent = 'seuil ' + thr + ' ms';
+			dom.content(c.today, ['Saturations du jour ', E('b', {}, String(s.clamps_today))]);
+			c.burst.textContent = 'rafale ' + s.burst_ms + ' ms' + (s.burst_probe ? ' · sonde' : '');
+
+			const sv = (st.services && st.services[dir]) || {};
+			for (const [k] of SVC)
+				c.svc[k].textContent = sv[k] != null ? mbit(sv[k]).replace(' Mbit/s', '').replace(' kbit/s', ' k') : '–';
+		}
+
+		const l = this.cards.latency;
+		dom.content(l.big, [String(st.rtt || '–'), E('small', {}, 'ms aller-retour')]);
+		dom.content(l.base, ['Base ', E('b', {}, (st.rtt_base || '–') + ' ms')]);
+		dom.content(l.devs, ['Appareils actifs ', E('b', {}, String(st.devices_active))]);
+		const p = st.probe || {};
+		l.probe.textContent = 'Sonde : ' + (p.kind == 'ts' ? 'horodatages (retard par sens)' : 'aller-retour (repli)') +
+			' · toutes les ' + ((p.interval_ms || 0) / 1000).toString().replace('.', ',') + ' s';
+		const alive = (st.reflectors || []).filter(r => r.alive).length;
+		l.refl.textContent = 'Réflecteurs : ' + alive + ' sur ' + (st.reflectors || []).length + ' répondent';
+		dom.content(l.mode, [st.night ? icon('moon') : '', st.night ? ' Mode nuit : seuils relâchés' : 'Mode jour']);
+		if (p.kind == 'ts' && alive >= 2)
+			this.setBadge(l.badge, 'ok', 'ok', 'Mesure fiable');
+		else if (alive >= 1)
+			this.setBadge(l.badge, 'warn', 'clamp', 'Mesure dégradée');
+		else
+			this.setBadge(l.badge, 'crit', 'clamp', 'Aucune mesure');
+
+		this.metaEl.textContent = 'homeqos ' + st.version + ' · ' + st.wan_if + ' → ' + st.lan_if +
+			' · actif depuis ' + duration(st.uptime || 0);
+	},
+
+	appendHistory(h) {
+		if (!h || !h.points)
+			return;
+		if (h.points.length) {
+			const last = this.points.length ? this.points[this.points.length - 1][0] : 0;
+			for (const p of h.points)
+				if (p[0] > last) this.points.push(p);
+			const cut = this.points[this.points.length - 1][0] - WINDOW_S;
+			while (this.points.length && this.points[0][0] < cut)
+				this.points.shift();
+		}
+		if (!this.paused)
+			this.drawCharts();
+		if (this.valuesEl.open && !this.paused)
+			this.renderValues();
+	},
+
+	togglePause() {
+		this.paused = !this.paused;
+		this.pauseBtn.setAttribute('aria-pressed', this.paused ? 'true' : 'false');
+		dom.content(this.pauseBtn, this.paused ? [icon('play'), 'Reprendre'] : [icon('pause'), 'Pause']);
+		if (!this.paused)
+			this.drawCharts();
+	},
+
+	/* ================= graphiques (SVG, sans bibliotheque) ================= */
+	geom() {
+		const w = Math.max(300, this.chartEl.clientWidth || 600);
+		const narrow = w < 520;
+		return { w, pl: 44, pr: narrow ? 12 : 92, narrow };
+	},
+
+	drawCharts() {
+		if (!this.chartEl || !this.chartEl.isConnected)
+			return;
+		const P = this.points, g = this.geom();
+		const tEnd = P.length ? P[P.length - 1][0] : Math.floor(Date.now() / 1000);
+		const tStart = tEnd - WINDOW_S;
+		const X = t => g.pl + (t - tStart) / WINDOW_S * (g.w - g.pl - g.pr);
+		this.view = { tStart, tEnd, X, g };
+
+		/* --- debit --- */
+		const H = 210, pt = 20, pb = 22;
+		let maxK = 0;
+		for (const p of P) maxK = Math.max(maxK, p[1], p[2], p[3], p[4]);
+		const yMax = niceMax(maxK / 1000 * 1.08);
+		const Y = v => pt + (1 - v / 1000 / yMax) * (H - pt - pb);
+		const svg = this.svgMain;
+		svg.textContent = '';
+		svg.setAttribute('width', g.w);
+		const grid = S('g', { 'class': 'hq-grid' }, svg);
+		for (const tv of ticks(yMax, 4)) {
+			const y = pt + (1 - tv / yMax) * (H - pt - pb);
+			S('line', { x1: g.pl, x2: g.w - g.pr, y1: y, y2: y }, grid);
+			S('text', { x: g.pl - 6, y: y + 4, 'text-anchor': 'end' }, svg).textContent = num1(tv).replace(',0', '');
+		}
+		S('text', { x: g.pl - 6, y: 9, 'text-anchor': 'end' }, svg).textContent = 'Mbit/s';
+		S('line', { 'class': 'hq-axis', x1: g.pl, x2: g.w - g.pr, y1: H - pb, y2: H - pb }, svg);
+		for (let m = 5; m >= 0; m--) {
+			const x = X(tEnd - m * 60);
+			if (!g.narrow || m % 2 == 0)
+				S('text', { x, y: H - 6, 'text-anchor': m == 5 ? 'start' : (m == 0 ? 'end' : 'middle') }, svg)
+					.textContent = m ? '−' + m + ' min' : 'maintenant';
+		}
+
+		const path = (idx, cond) => {
+			let d = '', prev = null;
+			for (const p of P) {
+				if (cond && !cond(p)) { prev = null; continue; }
+				const gap = prev && (p[0] - prev[0] > 3);
+				d += ((!prev || gap) ? 'M' : 'L') + X(p[0]).toFixed(1) + ' ' + Y(p[idx]).toFixed(1);
+				prev = p;
+			}
+			return d;
+		};
+		S('path', { 'class': 'hq-ceil1', d: path(2, p => p[2] > 0) }, svg);
+		S('path', { 'class': 'hq-ceil2', d: path(4, p => p[4] > 0) }, svg);
+		S('path', { 'class': 'hq-s2', d: path(3) }, svg);
+		S('path', { 'class': 'hq-s1', d: path(1) }, svg);
+
+		/* etiquettes directes en bout de courbe (identite jamais par la couleur seule) */
+		if (P.length && !g.narrow) {
+			const last = P[P.length - 1];
+			// deux blocs « nom + valeur » de 24 px : on les ecarte puis on les garde dans le cadre
+			let y1 = Y(last[1]), y2 = Y(last[3]);
+			const top = 12, bottom = H - 24, up = y1 <= y2;
+			let a = Math.min(y1, y2), b = Math.max(y1, y2);
+			if (b - a < 26) { const mid = (a + b) / 2; a = mid - 13; b = mid + 13; }
+			if (b > bottom) { a -= b - bottom; b = bottom; }
+			if (a < top) { b += top - a; a = top; }
+			y1 = up ? a : b;
+			y2 = up ? b : a;
+			const lx = g.w - g.pr + 8;
+			const lab = (y, name, val) => {
+				S('text', { x: lx, y: y - 2, 'class': 'hq-lbl' }, svg).textContent = name;
+				S('text', { x: lx, y: y + 10 }, svg).textContent = val;
+			};
+			lab(y1, 'Réception', mbit(last[1]));
+			lab(y2, 'Envoi', mbit(last[3]));
+		}
+
+		/* --- bandes « bride active » --- */
+		const L2 = this.svgLanes;
+		L2.textContent = '';
+		L2.setAttribute('width', g.w);
+		const lanes = [['↓ réception', 2, 3], ['↑ envoi', 4, 19]];
+		for (const [name, idx, y] of lanes) {
+			S('rect', { 'class': 'hq-lane-bg', x: g.pl, y, width: g.w - g.pl - g.pr, height: 12, rx: 2 }, L2);
+			S('text', { x: g.pl - 6, y: y + 10, 'text-anchor': 'end' }, L2).textContent = name.split(' ')[0];
+			let run = null;
+			const flush = endT => {
+				if (run == null) return;
+				const x0 = X(run), x1 = Math.max(X(endT), x0 + 2);
+				S('rect', { 'class': 'hq-zone', x: x0, y, width: x1 - x0, height: 12, rx: 2 }, L2);
+				run = null;
+			};
+			let prevT = null;
+			for (const p of P) {
+				if (prevT != null && p[0] - prevT > 3) flush(prevT + 1);
+				if (p[idx] > 0) { if (run == null) run = p[0] - 1; }
+				else flush(p[0]);
+				prevT = p[0];
+			}
+			if (P.length) flush(P[P.length - 1][0]);
+		}
+
+		/* --- retard par sens --- */
+		const st = this.status;
+		const thrD = st && st.download ? st.download.threshold_ms : 50;
+		const thrU = st && st.upload ? st.upload.threshold_ms : 50;
+		const thrMax = Math.max(thrD, thrU);
+		const DH = 96, dpt = 6, dpb = 6;
+		let maxD = thrMax * 1.4;
+		for (const p of P) maxD = Math.max(maxD, p[5], p[6]);
+		const dMax = niceMax(maxD);
+		const DY = v => dpt + (1 - Math.min(v, dMax) / dMax) * (DH - dpt - dpb);
+		const D = this.svgDelay;
+		D.textContent = '';
+		D.setAttribute('width', g.w);
+		const dg = S('g', { 'class': 'hq-grid' }, D);
+		for (const tv of ticks(dMax, 2)) {
+			S('line', { x1: g.pl, x2: g.w - g.pr, y1: DY(tv), y2: DY(tv) }, dg);
+			S('text', { x: g.pl - 6, y: DY(tv) + 4, 'text-anchor': 'end' }, D).textContent = String(Math.round(tv));
+		}
+		const thrs = thrD == thrU ? [[thrD, 'seuil ' + thrD + ' ms']] : [[thrD, 'seuil ↓ ' + thrD + ' ms'], [thrU, 'seuil ↑ ' + thrU + ' ms']];
+		for (const [v, label] of thrs) {
+			S('line', { 'class': 'hq-thr', x1: g.pl, x2: g.w - g.pr, y1: DY(v), y2: DY(v) }, D);
+			if (!g.narrow)
+				S('text', { x: g.w - g.pr + 8, y: DY(v) + 4 }, D).textContent = label;
+		}
+		const dpath = idx => {
+			let d = '', prev = null;
+			for (const p of P) {
+				const gap = prev && (p[0] - prev[0] > 3);
+				d += ((!prev || gap) ? 'M' : 'L') + X(p[0]).toFixed(1) + ' ' + DY(Math.max(0, p[idx])).toFixed(1);
+				prev = p;
+			}
+			return d;
+		};
+		S('path', { 'class': 'hq-s2', d: dpath(6) }, D);
+		S('path', { 'class': 'hq-s1', d: dpath(5) }, D);
+		this.scales = { Y, DY };
+		this.drawHover();
+	},
+
+	onPointer(ev) {
+		if (!this.view || !this.points.length) return;
+		const r = this.chartEl.getBoundingClientRect();
+		const x = ev.clientX - r.left;
+		const { g, tStart } = this.view;
+		if (x < g.pl || x > g.w - g.pr) { this.hover = null; this.drawHover(); return; }
+		const t = tStart + (x - g.pl) / (g.w - g.pl - g.pr) * WINDOW_S;
+		this.hover = this.nearest(t);
+		this.drawHover();
+	},
+
+	onKey(ev) {
+		if (!this.points.length) return;
+		let i = this.hover == null ? this.points.length - 1 : this.hover;
+		if (ev.key == 'ArrowLeft') i = Math.max(0, i - (ev.shiftKey ? 10 : 1));
+		else if (ev.key == 'ArrowRight') i = Math.min(this.points.length - 1, i + (ev.shiftKey ? 10 : 1));
+		else if (ev.key == 'Home') i = 0;
+		else if (ev.key == 'End') i = this.points.length - 1;
+		else if (ev.key == 'Escape') { this.hover = null; this.drawHover(); return; }
+		else return;
+		ev.preventDefault();
+		this.hover = i;
+		this.drawHover();
+	},
+
+	nearest(t) {
+		const P = this.points;
+		let best = 0, bd = Infinity;
+		for (let i = 0; i < P.length; i++) {
+			const d = Math.abs(P[i][0] - t);
+			if (d < bd) { bd = d; best = i; }
+		}
+		return best;
+	},
+
+	drawHover() {
+		for (const svg of [this.svgMain, this.svgLanes, this.svgDelay])
+			svg && svg.querySelectorAll('.hq-hov').forEach(n => n.remove());
+		if (this.hover == null || !this.view || !this.points[this.hover]) {
+			this.tipEl.hidden = true;
+			return;
+		}
+		const p = this.points[this.hover], { X, g } = this.view, { Y, DY } = this.scales;
+		const x = X(p[0]);
+		S('line', { 'class': 'hq-cross hq-hov', x1: x, x2: x, y1: 20, y2: 188 }, this.svgMain);
+		S('circle', { 'class': 'hq-dot2 hq-hov', cx: x, cy: Y(p[3]), r: 4 }, this.svgMain);
+		S('circle', { 'class': 'hq-dot1 hq-hov', cx: x, cy: Y(p[1]), r: 4 }, this.svgMain);
+		S('line', { 'class': 'hq-cross hq-hov', x1: x, x2: x, y1: 0, y2: 34 }, this.svgLanes);
+		S('line', { 'class': 'hq-cross hq-hov', x1: x, x2: x, y1: 0, y2: 96 }, this.svgDelay);
+		S('circle', { 'class': 'hq-dot2 hq-hov', cx: x, cy: DY(Math.max(0, p[6])), r: 3.5 }, this.svgDelay);
+		S('circle', { 'class': 'hq-dot1 hq-hov', cx: x, cy: DY(Math.max(0, p[5])), r: 3.5 }, this.svgDelay);
+
+		const row = (cls, label, value) => E('div', { 'class': 'hq-tip-r' }, [
+			E('span', {}, [cls ? E('i', { 'style': 'background:var(' + cls + ')' }) : '', label]), E('b', {}, value)
+		]);
+		dom.content(this.tipEl, [
+			E('div', { 'class': 'hq-tip-t' }, hms(p[0])),
+			row('--hq-s1', 'Réception', mbit(p[1])),
+			p[2] > 0 ? row('', 'plafond de bride ↓', mbit(p[2])) : '',
+			row('--hq-s2', 'Envoi', mbit(p[3])),
+			p[4] > 0 ? row('', 'plafond de bride ↑', mbit(p[4])) : '',
+			row('', 'Retard ↓ / ↑', '+' + p[5] + ' / +' + p[6] + ' ms')
+		]);
+		this.tipEl.hidden = false;
+		const tw = this.tipEl.offsetWidth;
+		let left = x + 14;
+		if (left + tw > g.w) left = x - tw - 14;
+		this.tipEl.style.left = Math.max(0, left) + 'px';
+		this.tipEl.style.top = '12px';
+	},
+
+	renderValues() {
+		if (!this.valuesEl.open) return;
+		const rows = this.points.slice(-60).reverse().map(p => E('tr', {}, [
+			E('td', {}, hms(p[0])),
+			E('td', { 'class': 'num' }, mbit(p[1])),
+			E('td', { 'class': 'num' }, p[2] > 0 ? mbit(p[2]) : '—'),
+			E('td', { 'class': 'num' }, mbit(p[3])),
+			E('td', { 'class': 'num' }, p[4] > 0 ? mbit(p[4]) : '—'),
+			E('td', { 'class': 'num' }, '+' + p[5] + ' ms'),
+			E('td', { 'class': 'num' }, '+' + p[6] + ' ms')
+		]));
+		dom.content(this.valuesBody, rows);
+	},
+
+	/* ================= appareils ================= */
+	updateDevices(res) {
+		if (!res || !res.devices)
+			return;
+		this.lastDevices = res;
+		const all = res.devices;
+		const active = all.filter(d => d.dl + d.ul > 0);
+		const list = this.showAll ? all : active.slice(0, 15);
+		const maxRate = Math.max(1, ...list.map(d => Math.max(d.dl, d.ul)));
+
+		this.devEmpty.hidden = list.length > 0;
+		this.devCount.textContent = active.length + ' actif' + (active.length > 1 ? 's' : '') + ' · ' + all.length + ' vu' + (all.length > 1 ? 's' : '') + ' (15 min)';
+		this.devToggle.textContent = this.showAll ? 'Actifs seulement' : 'Tous les appareils vus';
+
+		const focusInside = this.devBody.contains(document.activeElement);
+		const seen = {};
+		for (const d of list) {
+			seen[d.ip] = true;
+			let r = this.devRows[d.ip];
+			if (!r)
+				r = this.devRows[d.ip] = this.makeDevRow(d);
+			this.fillDevRow(r, d, maxRate);
+			if (!focusInside)
+				this.devBody.appendChild(r.tr);
+		}
+		if (!focusInside)
+			for (const ip in this.devRows)
+				if (!seen[ip]) {
+					this.devRows[ip].tr.remove();
+					delete this.devRows[ip];
+				}
+	},
+
+	makeDevRow(d) {
+		const r = { ip: d.ip };
+		r.name = E('span', { 'class': 'hq-dev-name' });
+		r.tags = E('span', {});
+		r.sub = E('span', { 'class': 'hq-dev-sub' });
+		r.sel = E('select', {
+			'class': 'cbi-input-select hq-tier',
+			'aria-label': 'Niveau de ' + d.ip,
+			'change': ev => this.changeTier(r, ev.target.value)
+		}, TIERS.map(([v, l]) => E('option', { 'value': v }, l)));
+		r.saved = E('span', { 'class': 'hq-saved' });
+		const rate = cls => {
+			const bar = E('span', {});
+			const txt = E('span', {});
+			return { bar, txt, el: E('div', { 'class': 'hq-rate' }, [txt, E('div', { 'class': 'hq-rate-bar ' + cls, 'aria-hidden': 'true' }, bar)]) };
+		};
+		r.dl = rate('hq-rate-down');
+		r.ul = rate('hq-rate-up');
+		r.rule = E('td', { 'class': 'hq-col-rule hq-muted' });
+		r.tr = E('tr', {}, [
+			E('td', {}, [r.name, r.tags, r.sub]),
+			E('td', {}, [r.sel, r.saved]),
+			E('td', { 'class': 'num' }, r.dl.el),
+			E('td', { 'class': 'num' }, r.ul.el),
+			r.rule
+		]);
+		return r;
+	},
+
+	fillDevRow(r, d, maxRate) {
+		r.name.textContent = d.name || d.ip;
+		dom.content(r.tags, [
+			d.realtime ? E('span', { 'class': 'hq-tag', 'title': 'Toujours traité en temps réel' }, 'temps réel') : '',
+			d.server ? E('span', { 'class': 'hq-tag', 'title': 'Ses gros transferts passent en « masse »' }, 'serveur') : ''
+		]);
+		dom.content(r.sub, [d.ip, d.mac ? E('span', { 'class': 'hq-dev-mac' }, [' · ' + d.mac]) : '']);
+		if (!r.busy && document.activeElement !== r.sel)
+			r.sel.value = d.tier;
+		r.dl.txt.textContent = mbit(d.dl);
+		r.ul.txt.textContent = mbit(d.ul);
+		r.dl.bar.style.width = (d.dl / maxRate * 100).toFixed(1) + '%';
+		r.ul.bar.style.width = (d.ul / maxRate * 100).toFixed(1) + '%';
+		const rule = RULES[d.rule] || [d.rule, ''];
+		r.rule.textContent = rule[0] + (d.range ? ' ' + d.range : '');
+		r.rule.title = rule[1];
+	},
+
+	changeTier(r, tier) {
+		r.busy = true;
+		r.sel.disabled = true;
+		r.saved.textContent = 'enregistrement…';
+		return callSetDevice(r.ip, tier).then(res => {
+			if (!res || res.error)
+				throw new Error(res ? res.error : 'pas de réponse');
+			r.saved.textContent = 'enregistré';
+			this.devLive.textContent = 'Niveau de ' + r.ip + ' enregistré : ' + TIERS.find(t => t[0] == tier)[1];
+			window.setTimeout(() => { r.saved.textContent = ''; }, 2500);
+		}).catch(err => {
+			r.saved.textContent = '';
+			ui.addNotification(null, E('p', 'Impossible d\'enregistrer le niveau de ' + r.ip + ' : ' + err.message), 'danger');
+		}).finally(() => {
+			r.busy = false;
+			r.sel.disabled = false;
+			return callDevices().then(d => this.updateDevices(d)).catch(() => null);
+		});
+	},
+
+	/* ================= evenements ================= */
+	updateEvents(res) {
+		if (!res || !res.events)
+			return;
+		const ev = res.events.slice(-12).reverse();
+		const t = res.today && res.today.clamps ? res.today.clamps : { download: 0, upload: 0 };
+		this.evToday.className = 'hq-meta';
+		this.evToday.textContent = 'aujourd\'hui : ↓ ' + t.download + ' · ↑ ' + t.upload;
+		if (!ev.length) {
+			dom.content(this.evList, E('li', { 'class': 'hq-empty', 'style': 'display:block' }, 'Aucune saturation depuis le démarrage du service.'));
+			return;
+		}
+		dom.content(this.evList, ev.map(e => E('li', { 'class': 'hq-ev-' + e.type }, [
+			E('time', { 'datetime': new Date(e.t * 1000).toISOString() }, hms(e.t)),
+			icon(e.type == 'clamp' ? 'clamp' : (e.type == 'probe' ? 'probe' : 'ok')),
+			E('span', {}, e.text.charAt(0).toUpperCase() + e.text.slice(1))
+		])));
+	}
+});

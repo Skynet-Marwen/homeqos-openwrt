@@ -1,0 +1,117 @@
+{
+	"version": "2.0.0",
+	"uptime": 146,
+	"time": 1796660478,
+	"night": false,
+	"wan_if": "wan",
+	"lan_if": "br-lan",
+	"probe": {
+		"kind": "ts",
+		"interval_ms": 500,
+		"active": true,
+		"alive": 5,
+		"restarts": 0
+	},
+	"rtt": 66,
+	"rtt_base": 38,
+	"download": {
+		"state": "clamp",
+		"probing": false,
+		"ceiling": 8000,
+		"applied": 8000,
+		"thr": 124,
+		"load": 1,
+		"open_kbit": 60000,
+		"min_kbit": 8000,
+		"since": 1796660475,
+		"owd": 0,
+		"threshold_ms": 50,
+		"sat": false,
+		"bad": 0,
+		"clamps_today": 2,
+		"clamps_total": 2,
+		"burst_ms": 5,
+		"burst_probe": true
+	},
+	"upload": {
+		"state": "open",
+		"probing": false,
+		"ceiling": 30000,
+		"applied": 30000,
+		"thr": 92,
+		"load": 0,
+		"open_kbit": 30000,
+		"min_kbit": 2000,
+		"since": null,
+		"owd": 27,
+		"threshold_ms": 50,
+		"sat": false,
+		"bad": 1,
+		"clamps_today": 0,
+		"clamps_total": 0,
+		"burst_ms": 25,
+		"burst_probe": true
+	},
+	"services": {
+		"download": {
+			"temps_reel": 6,
+			"interactif": 7,
+			"streaming": 610,
+			"masse": 0
+		},
+		"upload": {
+			"temps_reel": 24,
+			"interactif": 21,
+			"streaming": 0,
+			"masse": 5
+		}
+	},
+	"reflectors": [
+		{
+			"host": "94.140.15.15",
+			"alive": true,
+			"kind": "ts",
+			"rtt": 84,
+			"d_rtt": 36,
+			"d_ul": 37,
+			"d_dl": 0
+		},
+		{
+			"host": "94.140.14.14",
+			"alive": true,
+			"kind": "ts",
+			"rtt": 97,
+			"d_rtt": 51,
+			"d_ul": 50,
+			"d_dl": 1
+		},
+		{
+			"host": "45.90.28.0",
+			"alive": true,
+			"kind": "ts",
+			"rtt": 67,
+			"d_rtt": 28,
+			"d_ul": 27,
+			"d_dl": 1
+		},
+		{
+			"host": "84.200.69.80",
+			"alive": true,
+			"kind": "ts",
+			"rtt": 62,
+			"d_rtt": 15,
+			"d_ul": 17,
+			"d_dl": 0
+		},
+		{
+			"host": "185.222.222.222",
+			"alive": true,
+			"kind": "ts",
+			"rtt": 52,
+			"d_rtt": 7,
+			"d_ul": 6,
+			"d_dl": 1
+		}
+	],
+	"devices_active": 1
+}

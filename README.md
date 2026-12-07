@@ -1,0 +1,227 @@
+# homeqos – anti-saturation pour OpenWrt sur box 4G/5G
+
+🇫🇷 Français · [🇬🇧 English below](#english)
+
+Sur une connexion 4G/5G, le débit change sans arrêt : 30 Mbit/s à un moment, 5 quelques secondes plus tard.
+Quand un appareil remplit la ligne (mise à jour, sauvegarde, envoi de photos), la file d'attente de la box
+déborde et **tout le monde** subit la latence : appels qui hachent, visio qui gèle, jeux qui sautent.
+
+Les solutions habituelles (SQM, cake) fixent un débit maximum. Elles brident donc le réseau **en permanence**,
+même quand la ligne pourrait aller plus vite. Et sur une box EN-DC (4G + 5G en même temps), brider l'envoi
+l'empêche de basculer sur la 5G : chez nous, l'envoi tombait de 16-20 à 5 Mbit/s avec SQM.
+
+homeqos fait l'inverse : **la ligne reste ouverte, et il ne bride que quand elle sature vraiment**, le temps qu'il
+faut, puis rouvre. Il est livré en paquets OpenWrt avec une interface LuCI.
+
+> ⚠️ Ce paquet n'est pas officiel : il n'est ni fait ni validé par le projet OpenWrt. Tu l'utilises à tes risques.
+> Testé sur un Linksys WRT3200ACM (OpenWrt 25.12) derrière une box 5G Huawei, avec des liens jusqu'à ~60 Mbit/s.
+
+---
+
+## 1. Ce que fait homeqos
+
+- **Il mesure chaque sens à part.** Deux fois par seconde quand il y a du trafic, il envoie des requêtes
+  d'horodatage ICMP à 5 serveurs publics. Il en tire le **retard à l'aller** (envoi) et le **retard au retour**
+  (réception). Il sait donc quel sens sature, au lieu de deviner à partir d'un ping. Si ces serveurs ne
+  répondent plus, il se replie sur le ping simple.
+- **Ouvert par défaut.** Le plafond de chaque sens est placé au-dessus de la capacité de la ligne : chacun prend
+  ce qui est libre.
+- **Bride seulement sur une vraie saturation** : retard au-dessus du seuil (50 ms le jour, 120 ms la nuit)
+  pendant 1 seconde, vu par au moins 2 serveurs, **et** du vrai trafic dans ce sens (au moins 4 Mbit/s reçus
+  ou 1 Mbit/s envoyés en moyenne sur 2 s). Un pic radio isolé ou une courte rafale ne bride pas.
+- **Pendant la bride** : plafond à 90 % du débit atteint, −10 % si ça sature encore, +5 % par demi-seconde quand
+  le retard redevient bon. La bride est levée après 10 s de demande faible, ou dès qu'elle remonte près du
+  plafond ouvert.
+- **Sonde de rafale pour les box EN-DC.** Sous bride, toutes les 15 s, le plafond s'ouvre 1 seconde. Si la ligne
+  donne plus (la box est passée en 5G), la bride repart de ce nouveau débit.
+- **Partage pendant la bride** (HTB + fq_codel) : par service (temps réel, interactif, streaming, transferts de
+  masse) et par niveau d'appareil (prioritaire, normal, secondaire), avec un partage équitable entre appareils.
+- **Tableau de bord LuCI** : état de chaque sens, retards, graphique des 5 dernières minutes, appareils actifs
+  (niveau modifiable sur place), événements. Les réglages sont dans LuCI aussi.
+- Mode nuit, auto-réparation (règles ou files disparues), journal système `homeqos`.
+
+## 2. Installation
+
+Il faut **OpenWrt 25.12 ou plus récent** (gestionnaire de paquets `apk`). Les paquets marchent sur toutes les
+architectures. En SSH sur le routeur :
+
+```sh
+wget -O /etc/apk/keys/homeqos.pem https://skynet-marwen.github.io/homeqos-openwrt/homeqos.pem
+echo https://skynet-marwen.github.io/homeqos-openwrt/packages.adb > /etc/apk/repositories.d/homeqos.list
+apk update
+apk add luci-app-homeqos
+```
+
+`apk add homeqos` installe le service seul, sans l'interface.
+Une fois le dépôt ajouté, homeqos apparaît dans **LuCI → Système → Logiciels** comme les autres paquets, et ses
+mises à jour arrivent avec `apk upgrade`.
+
+Ensuite, dans **LuCI → Réseau → Anti-saturation → Réglages** :
+1. **Plafond ouvert** de chaque sens : un peu **au-dessus** du meilleur débit de ta ligne (60 Mbit/s en réception
+   et 30 en envoi par défaut). S'il est en dessous, homeqos bride en permanence, ce qu'il veut justement éviter.
+2. Interfaces : `wan` et `br-lan` par défaut.
+3. Niveau de tes appareils (prioritaire, normal, secondaire) : aussi modifiable depuis le tableau de bord.
+
+## 3. Mises à niveau d'OpenWrt
+
+Un paquet ajouté à la main disparaît d'habitude quand on met le firmware à niveau. homeqos se réinstalle seul.
+
+- **Mise à niveau en gardant les réglages** (LuCI → Système → Sauvegarder / mettre à jour le firmware, ou
+  `sysupgrade` sans `-n`) : la mise à niveau garde la clé, le dépôt et un petit script
+  (`/etc/hotplug.d/iface/95-homeqos-restore`). Au premier démarrage, dès que le réseau monte, ce script
+  réinstalle homeqos depuis le dépôt (1 à 2 minutes ; message `homeqos` dans le journal). Tes réglages
+  (`/etc/config/homeqos`) sont conservés.
+- **owut** (mise à niveau assistée en ligne de commande) : le serveur public qui construit les firmwares
+  n'accepte pas les dépôts externes. À l'installation, homeqos règle donc owut dans
+  `/etc/config/attendedsysupgrade`, en ne touchant que les options vides :
+  - homeqos est retiré de la liste des paquets à construire ;
+  - les dépôts externes ne sont pas envoyés au serveur ;
+  - un script de premier démarrage, inclus dans le nouveau firmware, remet le dépôt, sa clé et la réinstallation.
+
+  Ces réglages sont annulés si tu désinstalles homeqos.
+  À savoir : owut lit la liste `remove` dans sa configuration, et l'option `-r` en ligne de commande
+  donne alors une erreur. Ajoute plutôt le paquet avec `uci add_list attendedsysupgrade.owut.remove=<paquet>`.
+- **Sans garder les réglages** (`sysupgrade -n`) : avec owut, le script de premier démarrage remet tout ; sinon,
+  refais l'installation de la section 2.
+- Le module LuCI **Attended Sysupgrade** envoie tous les paquets installés au serveur, qui ne connaît pas homeqos :
+  la construction peut échouer. Utilise owut, ou retire homeqos avant la mise à niveau et réinstalle-le après.
+
+## 4. Réglages principaux
+
+| Réglage | Réception | Envoi | Rôle |
+|---|---|---|---|
+| Plafond ouvert | 60 000 kbit/s | 30 000 kbit/s | À placer au-dessus de la capacité de la ligne |
+| Plancher | 8 000 kbit/s | 2 000 kbit/s | La bride ne descend jamais en dessous |
+| Débit minimal pour brider | 4 000 kbit/s | 1 000 kbit/s | En dessous, un retard n'est pas attribué à ce sens |
+| Seuil de retard (jour / nuit) | 50 / 120 ms | 50 / 120 ms | Retard en plus de la normale qui signale une saturation |
+| Levée de la bride | 10 s | 10 s | Durée de demande faible avant de rouvrir |
+| Sonde de rafale | toutes les 15 s | toutes les 15 s | Laisse la box passer en 5G (désactivable) |
+
+Les appareils inconnus (absents de la configuration et des baux DHCP fixes) sont en niveau « secondaire ».
+Nuit : 01:00-07:00 par défaut.
+
+## 5. Vérifier que ça marche
+
+- LuCI → Réseau → Anti-saturation : « Ligne fluide : aucune bride » en temps normal.
+- En SSH : `ubus call homeqos status`, `ubus call homeqos events`, `logread -e homeqos`.
+
+## 6. Désinstaller
+
+```sh
+apk del luci-app-homeqos homeqos
+```
+
+Cela retire aussi le script de réinstallation et les réglages owut ajoutés. Pour retirer le dépôt :
+`rm /etc/apk/repositories.d/homeqos.list /etc/apk/keys/homeqos.pem`. Tes réglages restent dans
+`/etc/config/homeqos` tant que tu ne l'effaces pas.
+
+## 7. Limites
+
+- Les niveaux d'appareils se règlent par adresse **IPv4**. Le trafic IPv6 est mesuré et bridé, mais trié par service seulement.
+- Il faut que des serveurs répondent aux horodatages ICMP (5 par défaut, modifiables). Sinon, homeqos se replie
+  sur le ping, moins précis : il ne sait plus quel sens sature.
+- Pensé pour les liens à débit variable (4G/5G, ADSL/VDSL). Pas testé au-delà de ~60 Mbit/s.
+- Interface en français uniquement pour l'instant.
+- Paquets signés avec la clé du projet ([`build/keys/homeqos.pem`](build/keys/homeqos.pem)).
+
+## 8. Pour les développeurs
+
+| Dossier | Contenu |
+|---|---|
+| `package/homeqos` | Service `homeqosd` (ucode) : sondes, détection, régulation, files tc, règles nftables, objet ubus |
+| `package/luci-app-homeqos` | Tableau de bord et réglages LuCI (JavaScript, sans bibliothèque) |
+| `build/` | Construction des paquets sans SDK et du dépôt apk |
+| `design-system/` | Système de design de l'interface |
+| `outils/banc-luci/` | Banc d'essai du tableau de bord, sans routeur |
+
+- Tests de la logique : `ucode -L package/homeqos/files/usr/share/ucode package/homeqos/tests/test_core.uc`
+  (lancés aussi par GitHub Actions).
+- Sur le routeur, `sh package/homeqos/tests/test_ubus_http.sh` vérifie que LuCI peut interroger le service.
+- Paquets sans SDK (apk-tools 3 ou plus) : `sh build/build-apk.sh package <clé privée> out`, puis
+  `sh build/mkfeed.sh feed <clé privée> build/keys/homeqos.pem out/*.apk`, puis `sh build/publier-feed.sh feed`.
+- Avec le SDK OpenWrt : les `Makefile` de `package/` sont au format des feeds.
+- Banc d'essai : `python outils/banc-luci/make.py package/luci-app-homeqos`, puis ouvrir
+  `outils/banc-luci/index.html` (paramètres `?dark=1`, `?off=1`, `?scen=0`).
+
+Licence : [GPL-2.0](LICENSE).
+
+---
+
+<a id="english"></a>
+# 🇬🇧 English
+
+**homeqos** is anti-bufferbloat QoS for OpenWrt routers on **variable-rate links** such as 4G/5G boxes.
+It ships as OpenWrt packages with a LuCI app.
+
+Fixed-rate shapers (SQM, cake) throttle the network all the time, even when the link could go faster. On EN-DC
+boxes (LTE + 5G NR), shaping the upload also keeps the modem from moving traffic to 5G: in our tests the upload fell
+from 16-20 to 5 Mbit/s with SQM. homeqos does the opposite: **the link stays open, and it only clamps a direction
+while that direction really saturates**, then opens again.
+
+> ⚠️ Unofficial package, not made or endorsed by the OpenWrt project. Use at your own risk.
+> Tested on a Linksys WRT3200ACM (OpenWrt 25.12) behind a Huawei 5G box, links up to ~60 Mbit/s.
+> The user interface is in French for now.
+
+## How it works
+
+- **Per-direction one-way delay.** Twice a second under load, ICMP timestamp requests to 5 public servers give
+  the upload and download delays separately, so homeqos knows which direction saturates. It falls back to plain
+  RTT if the timestamp servers stop answering.
+- **Open by default.** Each direction's ceiling sits above the link capacity.
+- **Clamp only on real saturation**: extra delay above 50 ms (120 ms at night) for 1 s, seen by at least 2 servers,
+  **and** real traffic in that direction (≥ 4 Mbit/s down or 1 Mbit/s up, 2 s average). A lone radio spike or a short
+  burst does not clamp.
+- **While clamped**: ceiling at 90 % of the measured peak, −10 % while still saturated, +5 % per half second when the
+  delay is good again. The clamp is released after 10 s of low demand, or once it has climbed back near the open ceiling.
+- **Burst probe for EN-DC modems**: every 15 s while clamped, the ceiling opens for 1 s. If the link delivers more
+  (the modem moved to 5G), the clamp restarts from that rate.
+- **Sharing while clamped** (HTB + fq_codel): by service (real-time, interactive, streaming, bulk) and by device tier
+  (priority, normal, low), with per-device fairness.
+- **LuCI dashboard** (Network → Anti-saturation): live state, delays, 5-minute chart, active devices with editable tier,
+  events; settings page.
+
+## Install (OpenWrt 25.12 or newer, apk)
+
+```sh
+wget -O /etc/apk/keys/homeqos.pem https://skynet-marwen.github.io/homeqos-openwrt/homeqos.pem
+echo https://skynet-marwen.github.io/homeqos-openwrt/packages.adb > /etc/apk/repositories.d/homeqos.list
+apk update
+apk add luci-app-homeqos
+```
+
+After adding the feed, homeqos is listed in LuCI → System → Software like any other package, and `apk upgrade`
+updates it. Then set each direction's **open ceiling slightly above your link's best rate** (defaults: 60 Mbit/s
+down, 30 up).
+
+## Surviving OpenWrt upgrades
+
+- **sysupgrade keeping settings**: the feed key, the feed and a small hook (`/etc/hotplug.d/iface/95-homeqos-restore`)
+  are kept. On first boot, as soon as the network is up, the hook reinstalls homeqos from the feed. Your
+  `/etc/config/homeqos` is kept.
+- **owut**: the public build server rejects external feeds. On install, homeqos configures owut (only empty options in
+  `/etc/config/attendedsysupgrade`): it removes itself from the build list, disables sending external feeds, and adds
+  a first-boot script to the image that restores the feed and the reinstall hook. Uninstalling homeqos reverts this.
+  Note: with `remove` set in owut's config, the `-r` command-line option errors out; use
+  `uci add_list attendedsysupgrade.owut.remove=<pkg>` instead.
+- **sysupgrade -n** (no settings kept): owut's first-boot script still restores everything; otherwise reinstall as above.
+- The LuCI **Attended Sysupgrade** app sends every installed package to the server, which doesn't know homeqos,
+  so the build may fail: use owut, or remove homeqos before upgrading and reinstall it afterwards.
+
+## Uninstall
+
+`apk del luci-app-homeqos homeqos` (also removes the reinstall hook and the owut settings it added). Remove the feed with
+`rm /etc/apk/repositories.d/homeqos.list /etc/apk/keys/homeqos.pem`.
+
+## Limits
+
+Device tiers are matched by IPv4 address (IPv6 traffic is shaped but classified by service only). It needs servers that
+answer ICMP timestamps (falls back to RTT otherwise). Designed for variable-rate links; not tested above ~60 Mbit/s.
+
+## Development
+
+Logic tests: `ucode -L package/homeqos/files/usr/share/ucode package/homeqos/tests/test_core.uc` (also run by GitHub
+Actions). On a router, `sh package/homeqos/tests/test_ubus_http.sh` checks that LuCI can query the service. Build without
+the SDK (apk-tools ≥ 3): `build/build-apk.sh`, then `build/mkfeed.sh`, then `build/publier-feed.sh`. The `package/`
+Makefiles use the OpenWrt feed format.
+
+License: [GPL-2.0](LICENSE).

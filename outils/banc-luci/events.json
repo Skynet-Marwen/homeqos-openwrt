@@ -1,0 +1,38 @@
+{
+	"events": [
+		{
+			"type": "clamp",
+			"dir": "download",
+			"thr": 7266,
+			"ceiling": 8000,
+			"delay_ms": 66,
+			"t": 1796660340,
+			"text": "réception : saturation (+66 ms) à 7,0 Mbit/s, bride à 8,0 Mbit/s"
+		},
+		{
+			"type": "release",
+			"dir": "download",
+			"why": "demande retombée",
+			"duration_ms": 35000,
+			"ceiling": 10761,
+			"t": 1796660375,
+			"text": "réception : bride levée (demande retombée) après 35 s"
+		},
+		{
+			"type": "clamp",
+			"dir": "download",
+			"thr": 4069,
+			"ceiling": 8000,
+			"delay_ms": 113,
+			"t": 1796660475,
+			"text": "réception : saturation (+113 ms) à 4,0 Mbit/s, bride à 8,0 Mbit/s"
+		}
+	],
+	"today": {
+		"date": "2026-12-07",
+		"clamps": {
+			"download": 2,
+			"upload": 0
+		}
+	}
+}

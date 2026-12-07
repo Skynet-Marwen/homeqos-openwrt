@@ -1,0 +1,6 @@
+Cles de signature des paquets et du depot homeqos.
+
+homeqos.pem            cle publique (ECDSA P-256). Elle est publiee avec le depot et va
+                       dans /etc/apk/keys/ du routeur.
+homeqos-build.key.pem  cle privee. Elle ne quitte pas la machine du mainteneur, ne va
+                       jamais sur le routeur et n'est pas dans le depot git (.gitignore).

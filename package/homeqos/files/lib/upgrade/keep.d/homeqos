@@ -1,0 +1,3 @@
+/etc/apk/keys/homeqos.pem
+/etc/apk/repositories.d/homeqos.list
+/etc/hotplug.d/iface/95-homeqos-restore

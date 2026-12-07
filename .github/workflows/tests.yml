@@ -1,0 +1,48 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer ucode (interpréteur des routeurs OpenWrt)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake libjson-c-dev
+          git clone -q --depth 1 https://github.com/jow-/ucode.git /tmp/ucode
+          cmake -S /tmp/ucode -B /tmp/ucode/build \
+            -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF -DULOOP_SUPPORT=OFF -DRTNL_SUPPORT=OFF \
+            -DNL80211_SUPPORT=OFF -DLOG_SUPPORT=OFF -DDEBUG_SUPPORT=OFF -DDIGEST_SUPPORT=OFF \
+            -DZLIB_SUPPORT=OFF
+          cmake --build /tmp/ucode/build -j"$(nproc)"
+          sudo cmake --install /tmp/ucode/build
+          sudo ldconfig
+
+      - name: Tests unitaires (logique de régulation)
+        run: ucode -L package/homeqos/files/usr/share/ucode package/homeqos/tests/test_core.uc
+
+      - name: Syntaxe des scripts shell
+        run: |
+          for f in package/homeqos/files/etc/init.d/homeqos package/homeqos/files/etc/uci-defaults/* \
+                   package/homeqos/files/usr/share/homeqos/* package/homeqos/tests/*.sh build/*.sh; do
+            sh -n "$f" && echo "ok  $f"
+          done
+
+      - name: Syntaxe du JavaScript LuCI
+        run: |
+          for f in package/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/*.js; do
+            node -e "new Function(require('fs').readFileSync(process.argv[1], 'utf8'))" "$f" && echo "ok  $f"
+          done
+
+      - name: Fichiers JSON (menu, droits)
+        run: |
+          for f in package/luci-app-homeqos/root/usr/share/luci/menu.d/*.json \
+                   package/luci-app-homeqos/root/usr/share/rpcd/acl.d/*.json; do
+            python3 -m json.tool "$f" > /dev/null && echo "ok  $f"
+          done

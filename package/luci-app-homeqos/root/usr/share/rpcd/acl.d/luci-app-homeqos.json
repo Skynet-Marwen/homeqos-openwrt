@@ -1,0 +1,18 @@
+{
+	"luci-app-homeqos": {
+		"description": "Accès à homeqos (anti-saturation) : état, réglages, niveau des appareils",
+		"read": {
+			"ubus": {
+				"homeqos": [ "status", "history", "devices", "events" ]
+			},
+			"uci": [ "homeqos" ]
+		},
+		"write": {
+			"ubus": {
+				"homeqos": [ "set_device", "reload" ],
+				"luci": [ "setInitAction" ]
+			},
+			"uci": [ "homeqos" ]
+		}
+	}
+}

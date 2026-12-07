@@ -1,0 +1,27 @@
+#!/bin/sh
+# homeqos : reinstallation apres une mise a niveau d'OpenWrt (sysupgrade, owut).
+# Copie par le paquet homeqos et gardee par la mise a niveau (/lib/upgrade/keep.d/homeqos).
+# Sur un firmware neuf ou homeqos a disparu, le reinstalle depuis son depot
+# (/etc/apk/repositories.d/homeqos.list) des qu'une interface monte.
+# Le paquet retire ce fichier quand on le desinstalle : pas de reinstallation non voulue.
+[ "$ACTION" = ifup ] || exit 0
+apk info -e homeqos >/dev/null 2>&1 && exit 0
+[ -s /etc/apk/repositories.d/homeqos.list ] || exit 0
+# une seule tentative a la fois (repertoire en memoire, efface au redemarrage)
+mkdir /var/run/homeqos-restore 2>/dev/null || exit 0
+(
+	pkgs=homeqos
+	apk info -e luci-base >/dev/null 2>&1 && pkgs="$pkgs luci-app-homeqos"
+	n=0
+	while [ $n -lt 20 ]; do
+		if apk update >/tmp/homeqos-restore.log 2>&1 && apk add $pkgs >>/tmp/homeqos-restore.log 2>&1; then
+			logger -t homeqos "réinstallé après la mise à niveau d'OpenWrt ($pkgs)"
+			rmdir /var/run/homeqos-restore
+			exit 0
+		fi
+		n=$((n + 1))
+		sleep 30
+	done
+	logger -t homeqos "réinstallation impossible après 10 min, voir /tmp/homeqos-restore.log"
+	rmdir /var/run/homeqos-restore
+) </dev/null >/dev/null 2>&1 &

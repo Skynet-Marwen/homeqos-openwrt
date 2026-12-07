@@ -1,0 +1,49 @@
+#!/bin/sh /etc/rc.common
+# homeqos : regulateur anti-saturation du lien Internet (voir /etc/config/homeqos)
+START=99
+STOP=10
+USE_PROCD=1
+PROG=/usr/sbin/homeqosd
+
+is_enabled() {
+	local en
+	config_load homeqos
+	config_get_bool en main enabled 1
+	[ "$en" = 1 ]
+}
+
+start_service() {
+	is_enabled || return 0
+	procd_open_instance
+	procd_set_param command "$PROG"
+	procd_set_param respawn 3600 5 0
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+reload_service() {
+	if ! is_enabled; then
+		stop
+	elif service_running; then
+		procd_send_signal homeqos
+	else
+		start
+	fi
+}
+
+# filet de securite : si le demon n'a pas pu nettoyer (arret brutal)
+service_stopped() {
+	local wan lan
+	config_load homeqos
+	config_get wan main wan_if wan
+	config_get lan main lan_if br-lan
+	tc qdisc del dev "$wan" root 2>/dev/null
+	tc qdisc del dev "$lan" root 2>/dev/null
+	nft delete table inet homeqos 2>/dev/null
+	rm -f /tmp/homeqos.status
+	return 0
+}
+
+service_triggers() {
+	procd_add_reload_trigger homeqos
+}

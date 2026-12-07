@@ -1,0 +1,4 @@
+#!/bin/sh
+# homeqos : se preparer aux mises a niveau d'OpenWrt (relance a chaque installation du paquet).
+sh /usr/share/homeqos/upgrade.sh setup
+exit 0
