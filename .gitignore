@@ -2,6 +2,7 @@
 # Tout le reste (ancienne version, notes internes, cle privee, paquets construits) reste local.
 /*
 !/.gitignore
+!/.gitattributes
 !/.github/
 !/README.md
 !/LICENSE

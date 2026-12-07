@@ -1,0 +1,4 @@
+# Fins de ligne Unix partout : les scripts tournent sur le routeur (sh, ucode).
+* text=auto eol=lf
+*.apk binary
+*.adb binary
