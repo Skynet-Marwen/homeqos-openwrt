@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Dépôt apk homeqos</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}code,pre{background:#f2f2f2;border-radius:4px;padding:.1rem .3rem}pre{padding:.8rem;overflow-x:auto}</style>
+</head><body>
+<h1>Dépôt apk homeqos (OpenWrt 25 et plus)</h1>
+<p>Dépôt de paquets pour <code>apk</code>. Installation, réglages et explications : voir le dépôt GitHub
+<a href="https://github.com/Skynet-Marwen/homeqos-openwrt">Skynet-Marwen/homeqos-openwrt</a>.</p>
+<pre>wget -O /etc/apk/keys/homeqos.pem https://skynet-marwen.github.io/homeqos-openwrt/homeqos.pem
+echo https://skynet-marwen.github.io/homeqos-openwrt/packages.adb &gt; /etc/apk/repositories.d/homeqos.list
+apk update &amp;&amp; apk add luci-app-homeqos</pre>
+<p>Fichiers : <a href="packages.adb">packages.adb</a> · <a href="index.json">index.json</a> · <a href="homeqos.pem">homeqos.pem</a></p>
+</body></html>

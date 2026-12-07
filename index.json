@@ -1,0 +1,8 @@
+{
+	"version": 2,
+	"architecture": "noarch",
+	"packages": {
+		"homeqos": "2.1.0-r1",
+		"luci-app-homeqos": "2.1.0-r1"
+	}
+}
