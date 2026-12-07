@@ -258,3 +258,32 @@ export function dir_tick(d, now, thr, sat, worst_ms) {
 	}
 	return out;
 }
+
+// ---------- activite des appareils ----------
+// Un appareil est « actif » s'il a depasse active_kbit (envoi + reception) dans les
+// hold_ms dernieres ms : un creux de 2 s ou le bavardage de fond (quelques kbit/s) ne le
+// font ni apparaitre ni disparaitre. avg = moyenne glissante (constante tau_ms) de
+// envoi + reception, qui donne un ordre d'affichage stable.
+export function activity_new(o) {
+	return {
+		t: null, devs: {},
+		active_kbit: o?.active_kbit ?? 64, hold_ms: o?.hold_ms ?? 30000, tau_ms: o?.tau_ms ?? 30000
+	};
+}
+
+// rates : { ip: { dl, ul } } en kbit/s, mesures a l'instant now (ms).
+// Retourne { ip: { avg, active } } ; les appareils absents de rates sont oublies.
+export function activity_update(a, rates, now) {
+	let dt = (a.t != null && now > a.t) ? now - a.t : 0;
+	let devs = {}, out = {};
+	for (let ip, r in rates) {
+		let v = (r.dl ?? 0) + (r.ul ?? 0), p = a.devs[ip];
+		let avg = (p && dt) ? p.avg + (v - p.avg) * dt / (a.tau_ms + dt) : v;
+		let last = v > a.active_kbit ? now : p?.last;
+		devs[ip] = { avg, last };
+		out[ip] = { avg: int(avg + 0.5), active: last != null && now - last <= a.hold_ms };
+	}
+	a.devs = devs;
+	a.t = now;
+	return out;
+}

@@ -39,13 +39,10 @@ const DIRS = {
 const WHY = { 'sonde': _('probe'), 'demande retombée': _('demand dropped'), 'plafond remonté': _('ceiling back up') };
 const PROBE_RESULT = { 'saturée': _('saturated'), 'identique': _('unchanged'), 'plus haut': _('higher') };
 
-/* Icones Lucide (licence ISC), trait 2 px */
+/* Lucide icons (ISC licence), 1.5 stroke set in homeqos.css */
 const ICONS = {
 	down: '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
 	up: '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
-	ok: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
-	clamp: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
-	probe: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
 	latency: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/>',
 	pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
 	play: '<path d="M6 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 6 4.5z"/>',
@@ -147,8 +144,8 @@ return view.extend({
 		this.offlineEl = E('div', { 'class': 'hq-offline', 'role': 'alert', 'hidden': true }, [
 			icon('off', 'hq-icon-lg'),
 			E('div', {}, [
-				E('strong', {}, _('The homeqos service is not responding.')),
-				E('div', { 'class': 'hq-meta' }, _('Without it there is no clamp and no priority: the network works normally, without protection against saturation.'))
+				E('strong', {}, _('The homeqos service is not responding')),
+				E('div', { 'class': 'hq-meta' }, _('Without it there is no clamp and no priority: the network works normally, without protection against saturation'))
 			]),
 			E('button', { 'class': 'btn cbi-button cbi-button-action hq-btn', 'click': ui.createHandlerFn(this, 'handleStart') }, _('Start service'))
 		]);
@@ -198,7 +195,7 @@ return view.extend({
 	renderDirCard(dir) {
 		const d = DIRS[dir];
 		const c = {};
-		c.badge = E('span', { 'class': 'hq-badge' });
+		c.badge = E('span', { 'class': 'hq-state' });
 		c.big = E('div', { 'class': 'hq-big' });
 		c.ceil = E('span', {});
 		c.load = E('span', {});
@@ -210,8 +207,10 @@ return view.extend({
 		c.today = E('span', {});
 		c.burst = E('span', {});
 		c.svc = {};
-		const svc = E('div', { 'class': 'hq-svc', 'aria-label': _('Rate per service') },
-			SVC.map(([k, label]) => E('div', {}, [c.svc[k] = E('b', {}, '–'), label])));
+		const svc = E('div', { 'class': 'hq-svc', 'aria-label': _('Rate per service') }, [
+			E('div', { 'class': 'hq-svc-cap' }, _('Per service, Mbit/s')),
+			...SVC.map(([k, label]) => E('div', {}, [c.svc[k] = E('b', {}, '–'), label]))
+		]);
 		this.cards[dir] = c;
 		return E('section', { 'class': 'hq-card hq-dir-' + (dir == 'download' ? 'down' : 'up'), 'aria-label': d.label }, [
 			E('div', { 'class': 'hq-card-head' }, [
@@ -235,7 +234,7 @@ return view.extend({
 		c.refl = E('span', {});
 		c.mode = E('span', {});
 		c.devs = E('span', {});
-		c.badge = E('span', { 'class': 'hq-badge' });
+		c.badge = E('span', { 'class': 'hq-state' });
 		this.cards.latency = c;
 		return E('section', { 'class': 'hq-card', 'aria-label': _('Latency') }, [
 			E('div', { 'class': 'hq-card-head' }, [
@@ -312,14 +311,14 @@ return view.extend({
 
 	renderDevicesPanel() {
 		this.devBody = E('tbody', {});
-		this.devEmpty = E('div', { 'class': 'hq-empty', 'hidden': true }, _('No device has exchanged data with the Internet recently.'));
+		this.devEmpty = E('div', { 'class': 'hq-empty', 'hidden': true }, _('No device has exchanged data with the Internet recently'));
 		this.devToggle = E('button', { 'class': 'btn cbi-button hq-btn', 'click': () => { this.showAll = !this.showAll; this.updateDevices(this.lastDevices); } }, '');
 		this.devCount = E('span', {});
 		this.devLive = E('span', { 'class': 'hq-sr', 'role': 'status', 'aria-live': 'polite' });
 		return E('section', { 'class': 'hq-panel', 'aria-label': _('Active devices') }, [
 			E('div', { 'class': 'hq-panel-head' }, [
 				E('h3', {}, _('Active devices')),
-				E('span', { 'class': 'hq-meta' }, _('The tier only matters when the line saturates.'))
+				E('span', { 'class': 'hq-meta' }, _('The tier only matters when the line saturates'))
 			]),
 			E('div', { 'class': 'hq-table-wrap' }, E('table', { 'class': 'hq-table hq-dev' }, [
 				E('thead', {}, E('tr', {}, [
@@ -366,13 +365,14 @@ return view.extend({
 
 	handleStart() {
 		return callInit('homeqos', 'start').then(() => {
-			ui.addNotification(null, E('p', _('homeqos service started.')), 'info');
+			ui.addNotification(null, E('p', _('homeqos service started')), 'info');
 		});
 	},
 
-	setBadge(el, kind, ico, text) {
-		el.className = 'hq-badge hq-' + kind;
-		dom.content(el, [icon(ico), text]);
+	/* status = a lamp and its words (the words carry the meaning, the lamp the colour) */
+	setState(el, kind, text) {
+		el.className = 'hq-state hq-' + kind;
+		dom.content(el, [E('span', { 'class': 'hq-lamp', 'aria-hidden': 'true' }), text]);
 	},
 
 	updateStatus(st) {
@@ -383,19 +383,19 @@ return view.extend({
 			el.hidden = !online;
 		if (!online) {
 			this.metaEl.textContent = '';
-			this.setBadge(this.summaryEl, 'crit', 'off', _('Service stopped'));
+			this.setState(this.summaryEl, 'crit', _('Service stopped'));
 			return;
 		}
 
 		const clamped = ['download', 'upload'].filter(d => st[d].state == 'clamp');
 		if (!clamped.length)
-			this.setBadge(this.summaryEl, 'ok', 'ok', _('Line flowing: no clamp'));
+			this.setState(this.summaryEl, 'ok', _('Line flowing: no clamp'));
 		else if (clamped.length == 2)
-			this.setBadge(this.summaryEl, 'warn', 'clamp', _('Saturation contained: download and upload clamped'));
+			this.setState(this.summaryEl, 'warn', _('Saturation contained: download and upload clamped'));
 		else if (clamped[0] == 'download')
-			this.setBadge(this.summaryEl, 'warn', 'clamp', _('Saturation contained: download clamped'));
+			this.setState(this.summaryEl, 'warn', _('Saturation contained: download clamped'));
 		else
-			this.setBadge(this.summaryEl, 'warn', 'clamp', _('Saturation contained: upload clamped'));
+			this.setState(this.summaryEl, 'warn', _('Saturation contained: upload clamped'));
 
 		for (const dir of ['download', 'upload']) {
 			const s = st[dir], c = this.cards[dir];
@@ -403,11 +403,11 @@ return view.extend({
 			dom.content(c.big, [v, E('small', {}, unit)]);
 
 			if (s.state == 'clamp' && s.probing)
-				this.setBadge(c.badge, 'info', 'probe', _('Burst probe'));
+				this.setState(c.badge, 'info', _('Burst probe'));
 			else if (s.state == 'clamp')
-				this.setBadge(c.badge, 'warn', 'clamp', _('Clamped'));
+				this.setState(c.badge, 'warn', _('Clamped'));
 			else
-				this.setBadge(c.badge, 'ok', 'ok', _('Open'));
+				this.setState(c.badge, 'ok', _('Open'));
 
 			if (s.state == 'clamp') {
 				const since = s.since ? duration(Math.max(0, st.time - s.since)) : '';
@@ -422,7 +422,7 @@ return view.extend({
 			const thr = s.threshold_ms || 50;
 			const scale = thr * 1.5;
 			const pct = Math.min(100, Math.max(0, s.owd / scale * 100));
-			c.meterBar.style.width = pct.toFixed(1) + '%';
+			c.meterBar.style.transform = 'scaleX(' + (pct / 100).toFixed(3) + ')';
 			c.meterMark.style.left = (thr / scale * 100).toFixed(1) + '%';
 			c.meter.style.setProperty('--hq-c', s.owd >= thr ? 'var(--hq-crit)' : (s.owd >= thr * 0.6 ? 'var(--hq-warn)' : 'var(--hq-ok)'));
 			c.meter.setAttribute('aria-valuenow', s.owd);
@@ -435,7 +435,7 @@ return view.extend({
 
 			const sv = (st.services && st.services[dir]) || {};
 			for (const [k] of SVC)
-				c.svc[k].textContent = sv[k] != null ? mbit(sv[k]).replace(' Mbit/s', '').replace(' kbit/s', ' k') : '–';
+				c.svc[k].textContent = sv[k] != null ? NF1.format(sv[k] / 1000) : '–';
 		}
 
 		const l = this.cards.latency;
@@ -450,11 +450,11 @@ return view.extend({
 		l.refl.textContent = _('Reflectors: %d of %d responding').format(alive, (st.reflectors || []).length);
 		dom.content(l.mode, st.night ? [icon('moon'), ' ', _('Night mode: relaxed thresholds')] : [_('Day mode')]);
 		if (p.kind == 'ts' && alive >= 2)
-			this.setBadge(l.badge, 'ok', 'ok', _('Reliable measurement'));
+			this.setState(l.badge, 'ok', _('Reliable measurement'));
 		else if (alive >= 1)
-			this.setBadge(l.badge, 'warn', 'clamp', _('Degraded measurement'));
+			this.setState(l.badge, 'warn', _('Degraded measurement'));
 		else
-			this.setBadge(l.badge, 'crit', 'clamp', _('No measurement'));
+			this.setState(l.badge, 'crit', _('No measurement'));
 
 		this.metaEl.textContent = 'homeqos ' + st.version + ' · ' + st.wan_if + ' → ' + st.lan_if +
 			' · ' + _('up for %s').format(duration(st.uptime || 0));
@@ -489,7 +489,7 @@ return view.extend({
 	geom() {
 		const w = Math.max(300, this.chartEl.clientWidth || 600);
 		const narrow = w < 520;
-		return { w, pl: 44, pr: narrow ? 12 : 92, narrow };
+		return { w, pl: 44, pr: narrow ? 12 : 100, narrow };
 	},
 
 	drawCharts() {
@@ -712,14 +712,40 @@ return view.extend({
 	},
 
 	/* ================= devices ================= */
+	/* Display order kept from one refresh to the next: a row only moves above the one
+	 * before it when it is clearly busier over ~30 s, so close rates do not swap places
+	 * at every refresh. Active devices always come first. */
+	orderDevices(all) {
+		const by = {};
+		for (const d of all) by[d.ip] = d;
+		const order = (this.devOrder || []).filter(ip => by[ip]);
+		const placed = {};
+		for (const ip of order) placed[ip] = true;
+		for (const d of all)
+			if (!placed[d.ip]) order.push(d.ip);
+		const ahead = (a, b) => a.active != b.active ? a.active : a.avg > b.avg * 1.25 + 16;
+		for (let i = 1; i < order.length; i++)
+			for (let j = i; j > 0 && ahead(by[order[j]], by[order[j - 1]]); j--)
+				[order[j - 1], order[j]] = [order[j], order[j - 1]];
+		this.devOrder = order;
+		return order.map(ip => by[ip]);
+	},
+
 	updateDevices(res) {
 		if (!res || !res.devices)
 			return;
 		this.lastDevices = res;
-		const all = res.devices;
-		const active = all.filter(d => d.dl + d.ul > 0);
+		/* "active" and "avg" come from homeqosd (>64 kbit/s in the last 30 s, 30-s average);
+		 * the fallback only serves an older daemon */
+		const all = this.orderDevices(res.devices.map(d => Object.assign({}, d, {
+			active: d.active != null ? d.active : d.dl + d.ul > 64,
+			avg: d.avg != null ? d.avg : d.dl + d.ul
+		})));
+		const active = all.filter(d => d.active);
 		const list = this.showAll ? all : active.slice(0, 15);
-		const maxRate = Math.max(1, ...list.map(d => Math.max(d.dl, d.ul)));
+		/* bar scale follows the busiest row but shrinks slowly, so bars do not all jump */
+		const peak = Math.max(1, ...list.map(d => Math.max(d.dl, d.ul)));
+		const maxRate = this.devScale = Math.max(peak, (this.devScale || 0) * 0.85);
 
 		this.devEmpty.hidden = list.length > 0;
 		this.devCount.textContent = N_(active.length, '%d active device', '%d active devices').format(active.length) + ' · ' +
@@ -785,8 +811,8 @@ return view.extend({
 			r.sel.value = d.tier;
 		r.dl.txt.textContent = mbit(d.dl);
 		r.ul.txt.textContent = mbit(d.ul);
-		r.dl.bar.style.width = (d.dl / maxRate * 100).toFixed(1) + '%';
-		r.ul.bar.style.width = (d.ul / maxRate * 100).toFixed(1) + '%';
+		r.dl.bar.style.transform = 'scaleX(' + Math.min(1, d.dl / maxRate).toFixed(3) + ')';
+		r.ul.bar.style.transform = 'scaleX(' + Math.min(1, d.ul / maxRate).toFixed(3) + ')';
 		const rule = RULES[d.rule] || [d.rule, ''];
 		r.rule.textContent = rule[0] + (d.range ? ' ' + d.range : '');
 		r.rule.title = rule[1];
@@ -833,12 +859,12 @@ return view.extend({
 		this.evToday.className = 'hq-meta';
 		this.evToday.textContent = _('today: ↓ %d · ↑ %d').format(t.download, t.upload);
 		if (!ev.length) {
-			dom.content(this.evList, E('li', { 'class': 'hq-empty', 'style': 'display:block' }, _('No saturation since the service started.')));
+			dom.content(this.evList, E('li', { 'class': 'hq-empty', 'style': 'display:block' }, _('No saturation since the service started')));
 			return;
 		}
 		dom.content(this.evList, ev.map(e => E('li', { 'class': 'hq-ev-' + e.type }, [
 			E('time', { 'datetime': new Date(e.t * 1000).toISOString() }, hms(e.t)),
-			icon(e.type == 'clamp' ? 'clamp' : (e.type == 'probe' ? 'probe' : 'ok')),
+			E('span', { 'class': 'hq-lamp', 'aria-hidden': 'true' }),
 			E('span', {}, this.eventText(e))
 		])));
 	}

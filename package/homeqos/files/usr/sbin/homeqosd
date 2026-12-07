@@ -31,7 +31,7 @@ let dirs = {}, det = {}, base = {}, refl = {};
 let applied = {}, thr = { download: 0, upload: 0 };
 let history = [], events = [], day = { date: '', clamps: { download: 0, upload: 0 } };
 let prev_bytes = null, sec_acc = { n: 0, download: 0, upload: 0 };
-let acc = { prev: null, rates: {}, at: 0, polled: 0 };
+let acc = { prev: null, rates: {}, at: 0, polled: 0, act: core.activity_new() };
 let svc = { prev: {}, rates: { download: {}, upload: {} }, at: 0 };
 let active_until = 0, heal_fail = 0, started_at = 0, ticks = 0, secs = 0;
 // HOMEQOS_DRY=1 : mesure et decide sans toucher aux files ni aux regles (essai a cote de v1)
@@ -216,6 +216,12 @@ function account(t) {
 			if (b != null && r.bytes_ul >= b) r.ul = int((r.bytes_ul - b) * 8 / dt);
 		}
 	}
+	// actif = plus de 64 kbit/s dans les 30 dernieres s ; avg = moyenne sur ~30 s (ordre stable)
+	let act = core.activity_update(acc.act, rates, t);
+	for (let ip, r in rates) {
+		r.avg = act[ip].avg;
+		r.active = act[ip].active;
+	}
 	acc.prev = cur;
 	acc.rates = rates;
 	acc.at = time();
@@ -300,7 +306,7 @@ function status() {
 		upload: dir_status('upload', t, night),
 		services: svc.rates,
 		reflectors: rs,
-		devices_active: length(filter(values(acc.rates), r => r.dl + r.ul > 64)),
+		devices_active: length(filter(values(acc.rates), r => r.active)),
 	};
 }
 
@@ -370,9 +376,11 @@ function devices() {
 			tier: tr.tier, rule: tr.rule, range: tr.range,
 			realtime: tr.realtime ? true : false, server: tr.server ? true : false,
 			dl: r.dl, ul: r.ul, bytes_dl: r.bytes_dl, bytes_ul: r.bytes_ul,
+			avg: r.avg ?? 0, active: r.active ? true : false,
 		});
 	}
-	out = sort(out, (a, b) => (b.dl + b.ul) - (a.dl + a.ul));
+	// actifs d'abord, puis moyenne ~30 s, puis adresse : l'ordre ne suit pas chaque pointe de 2 s
+	out = sort(out, (a, b) => (b.active - a.active) || (b.avg - a.avg) || (ip2n(a.ip) - ip2n(b.ip)));
 	return { devices: out, updated: acc.at };
 }
 

@@ -171,5 +171,20 @@ eq(o9.event?.type, 'release', 'dernier evenement : levee');
 core.dir_reconfigure(d5, { open_kbit: 40000, min_kbit: 5000 });
 eq(d5.ceiling, 5000, 'reconfiguration : plancher applique a la bride en cours');
 
+// --- activite des appareils (liste stable dans LuCI)
+let ac = core.activity_new({ active_kbit: 64, hold_ms: 30000, tau_ms: 30000 });
+let a1 = core.activity_update(ac, { '10.0.0.5': { dl: 3000, ul: 100 }, '10.0.0.6': { dl: 5, ul: 0 } }, 0);
+eq(a1['10.0.0.5'].active, true, 'activite : au-dessus du seuil = actif');
+eq(a1['10.0.0.6'].active, false, 'activite : bavardage de fond (5 kbit/s) = inactif');
+eq(a1['10.0.0.5'].avg, 3100, 'activite : premiere mesure = moyenne');
+let a2 = core.activity_update(ac, { '10.0.0.5': { dl: 0, ul: 0 }, '10.0.0.6': { dl: 0, ul: 0 } }, 2000);
+eq(a2['10.0.0.5'].active, true, 'activite : un creux de 2 s ne retire pas l\'appareil');
+ok(a2['10.0.0.5'].avg > 2800 && a2['10.0.0.5'].avg < 3000, 'activite : moyenne lissee apres un creux ' + a2['10.0.0.5'].avg);
+let a3 = core.activity_update(ac, { '10.0.0.5': { dl: 0, ul: 0 } }, 31000);
+eq(a3['10.0.0.5'].active, false, 'activite : inactif 30 s apres le dernier passage au-dessus du seuil');
+eq(a3['10.0.0.6'], null, 'activite : appareil disparu des compteurs = oublie');
+let a4 = core.activity_update(ac, { '10.0.0.6': { dl: 40, ul: 30 } }, 33000);
+eq(a4['10.0.0.6'].active, true, 'activite : nouvel appareil au-dessus du seuil');
+
 print(sprintf('%d tests OK, %d echecs\n', passes, fails));
 exit(fails ? 1 : 0);

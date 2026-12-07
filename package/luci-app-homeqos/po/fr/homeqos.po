@@ -4,27 +4,27 @@ msgstr ""
 "Language: fr\n"
 "Plural-Forms: nplurals=2; plural=n > 1;\n"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:725
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:751
 msgid "%d active device"
 msgid_plural "%d active devices"
 msgstr[0] "%d actif"
 msgstr[1] "%d actifs"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:726
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:752
 msgid "%d device seen (15 min)"
 msgid_plural "%d devices seen (15 min)"
 msgstr[0] "%d vu (15 min)"
 msgstr[1] "%d vus (15 min)"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:824
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:850
 msgid "%s: burst probe %s (peak %s), clamp %s"
 msgstr "%s : sonde de rafale %s (pic %s), bride %s"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:822
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:848
 msgid "%s: clamp lifted (%s) after %d s"
 msgstr "%s : bride levée (%s) après %d s"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:820
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:846
 msgid "%s: saturation (+%d ms) at %s, clamped to %s"
 msgstr "%s : saturation (+%d ms) à %s, bride à %s"
 
@@ -40,13 +40,13 @@ msgstr ""
 "Un retard n'est attribué à ce sens que s'il transporte au moins ce débit "
 "(les pics de latence de l'opérateur sont ignorés)."
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:319
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:321
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:318
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:320
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:444
 msgid "Active devices"
 msgstr "Appareils actifs"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:727
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:753
 msgid "Active only"
 msgstr "Actifs seulement"
 
@@ -69,7 +69,7 @@ msgstr ""
 "Retard ajouté, dans ce sens, au-delà duquel la ligne est considérée comme "
 "saturée."
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:269
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:268
 msgid "Added delay per direction (ms)"
 msgstr "Retard ajouté par sens (ms)"
 
@@ -93,7 +93,7 @@ msgstr "Adresse requise"
 msgid "Advanced"
 msgstr "Avancé"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:727
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:753
 msgid "All devices seen"
 msgstr "Tous les appareils vus"
 
@@ -105,7 +105,7 @@ msgstr "Tout son trafic passe en temps réel (téléphone IP, serveur DNS)."
 msgid "Allowed burst (ms of rate)"
 msgstr "Rafale autorisée (ms de débit)"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:780
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:806
 msgid "Always treated as real-time"
 msgstr "Toujours traité en temps réel"
 
@@ -152,12 +152,12 @@ msgstr ""
 msgid "Clamp"
 msgstr "Bride"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:267
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:304
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:266
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:303
 msgid "Clamp active"
 msgstr "Bride active"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:303
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:302
 msgid "Clamp ceiling"
 msgstr "Plafond de bride"
 
@@ -169,11 +169,11 @@ msgstr "Plancher de la bride (kbit/s)"
 msgid "Clamp release (s)"
 msgstr "Levée de la bride (s)"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:290
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:289
 msgid "Clamp ↑"
 msgstr "Bride ↑"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:289
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:288
 msgid "Clamp ↓"
 msgstr "Bride ↓"
 
@@ -193,11 +193,11 @@ msgstr "Mode jour"
 msgid "Degraded measurement"
 msgstr "Mesure dégradée"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:291
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:290
 msgid "Delay ↑"
 msgstr "Retard ↑"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:291
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:290
 msgid "Delay ↓"
 msgstr "Retard ↓"
 
@@ -205,7 +205,7 @@ msgstr "Retard ↓"
 msgid "Delay ↓ / ↑"
 msgstr "Retard ↓ / ↑"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:326
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:325
 msgid "Device"
 msgstr "Appareil"
 
@@ -219,9 +219,9 @@ msgid "Devices"
 msgstr "Appareils"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:35
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:289
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:301
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:328
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:288
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:300
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:327
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:560
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:686
 msgid "Download"
@@ -338,7 +338,7 @@ msgid "Its large transfers (backups, video surveillance) go to “bulk”."
 msgstr ""
 "Ses gros transferts (sauvegardes, vidéosurveillance) passent en « masse »."
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:781
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:807
 msgid "Its large transfers go to “bulk”"
 msgstr "Ses gros transferts passent en « masse »"
 
@@ -354,8 +354,8 @@ msgstr "Appareil connu (bail statique) : niveau par défaut"
 msgid "Known device without a setting"
 msgstr "Appareil connu non réglé"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:240
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:242
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:239
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:241
 msgid "Latency"
 msgstr "Latence"
 
@@ -387,17 +387,17 @@ msgstr "Mode nuit : seuils relâchés"
 msgid "Night window"
 msgstr "Plage de nuit"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:315
-msgid "No device has exchanged data with the Internet recently."
-msgstr "Aucun appareil n'a échangé de données avec Internet récemment."
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:314
+msgid "No device has exchanged data with the Internet recently"
+msgstr "Aucun appareil n'a échangé de données avec Internet récemment"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:457
 msgid "No measurement"
 msgstr "Aucune mesure"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:836
-msgid "No saturation since the service started."
-msgstr "Aucune saturation depuis le démarrage du service."
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:862
+msgid "No saturation since the service started"
+msgstr "Aucune saturation depuis le démarrage du service"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:24
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/settings.js:37
@@ -408,7 +408,7 @@ msgstr "Normal"
 msgid "Open"
 msgstr "Ouvert"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:179
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:176
 msgid ""
 "Open by default: every device gets all the free bandwidth. The clamp only "
 "acts when the line really saturates, one direction at a time; priorities "
@@ -426,7 +426,7 @@ msgstr "Plafond ouvert"
 msgid "Open ceiling (kbit/s)"
 msgstr "Plafond ouvert (kbit/s)"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:258
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:257
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:483
 msgid "Pause"
 msgstr "Pause"
@@ -434,6 +434,10 @@ msgstr "Pause"
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/settings.js:171
 msgid "Peer-to-peer downloads: served after everything else."
 msgstr "Téléchargements pair-à-pair : passent après tout le reste."
+
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:211
+msgid "Per service, Mbit/s"
+msgstr "Par service, Mbit/s"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/settings.js:194
 msgid "Plain HTTP (updates): bulk above (bytes)"
@@ -464,19 +468,19 @@ msgstr "Sonde : %s · toutes les %s s"
 msgid "Quiet line: sparse measurements (spares the mobile data plan)."
 msgstr "Ligne calme : mesures espacées (forfait mobile ménagé)."
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:297
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:296
 msgid "Rate over the last 5 minutes"
 msgstr "Débit des 5 dernières minutes"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:213
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:210
 msgid "Rate per service"
 msgstr "Débit par service"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:299
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:298
 msgid "Rate — last 5 minutes"
 msgstr "Débit — 5 dernières minutes"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:264
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:263
 msgid ""
 "Rates and delays over the last 5 minutes. Use the left and right arrow keys "
 "to browse the values."
@@ -501,8 +505,8 @@ msgstr ""
 "Temps réel, interactif, streaming, masse : « garanti:plafond ». Le temps "
 "réel est plafonné pour ne pas tout prendre."
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:343
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:345
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:342
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:344
 msgid "Recent saturations"
 msgstr "Dernières saturations"
 
@@ -518,7 +522,7 @@ msgstr "Mesure fiable"
 msgid "Resume"
 msgstr "Reprendre"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:330
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:329
 msgid "Rule"
 msgstr "Règle"
 
@@ -571,7 +575,7 @@ msgstr "Service arrêté"
 msgid "Settings"
 msgstr "Réglages"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:153
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:150
 msgid "Start service"
 msgstr "Démarrer le service"
 
@@ -590,23 +594,23 @@ msgstr ""
 msgid "The clamp never goes below this rate."
 msgstr "La bride ne descend jamais en dessous."
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:150
-msgid "The homeqos service is not responding."
-msgstr "Le service homeqos ne répond pas."
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:147
+msgid "The homeqos service is not responding"
+msgstr "Le service homeqos ne répond pas"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/settings.js:24
 msgid "The range must go from the lowest to the highest address"
 msgstr "La plage doit aller de la plus petite à la plus grande adresse"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:322
-msgid "The tier only matters when the line saturates."
-msgstr "Le niveau ne compte que lorsque la ligne sature."
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:321
+msgid "The tier only matters when the line saturates"
+msgstr "Le niveau ne compte que lorsque la ligne sature"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/settings.js:186
 msgid "Three numbers separated by spaces"
 msgstr "Trois nombres séparés par des espaces"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:327
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:326
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/settings.js:140
 msgid "Tier"
 msgstr "Niveau"
@@ -615,11 +619,11 @@ msgstr "Niveau"
 msgid "Tier inherited from an address range"
 msgstr "Niveau hérité d'une plage d'adresses"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:755
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:781
 msgid "Tier of %s"
 msgstr "Niveau de %s"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:803
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:829
 msgid "Tier of %s saved: %s"
 msgstr "Niveau de %s enregistré : %s"
 
@@ -645,7 +649,7 @@ msgstr "Parts des niveaux (%)"
 msgid "Tiers"
 msgstr "Niveaux"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:289
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:288
 msgid "Time"
 msgstr "Heure"
 
@@ -657,7 +661,7 @@ msgstr "Réflecteurs à horodatage"
 msgid "Traffic classification"
 msgstr "Classement du trafic"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:807
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:833
 msgid "Unable to save the tier of %s: %s"
 msgstr "Impossible d'enregistrer le niveau de %s : %s"
 
@@ -670,9 +674,9 @@ msgid "Unknown device: tier for unknown devices"
 msgstr "Appareil inconnu : niveau des inconnus"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:36
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:290
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:302
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:329
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:289
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:301
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:328
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:561
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:688
 msgid "Upload"
@@ -690,7 +694,7 @@ msgstr "Envoi : masse au-delà de (octets)"
 msgid "Upload: streaming above (bytes)"
 msgstr "Envoi : streaming au-delà de (octets)"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:286
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:285
 msgid "Values of the last 60 seconds"
 msgstr "Valeurs des 60 dernières secondes"
 
@@ -714,13 +718,13 @@ msgstr ""
 msgid "While traffic flows: fast measurements."
 msgstr "Quand du trafic passe : mesures rapides."
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:151
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:148
 msgid ""
 "Without it there is no clamp and no priority: the network works normally, "
-"without protection against saturation."
+"without protection against saturation"
 msgstr ""
 "Sans lui, aucune bride ni priorité : le réseau fonctionne normalement, sans "
-"protection contre la saturation."
+"protection contre la saturation"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:434
 msgid "burst %s ms"
@@ -754,9 +758,9 @@ msgstr "depuis %s"
 msgid "higher"
 msgstr "plus haut"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:369
-msgid "homeqos service started."
-msgstr "Service homeqos démarré."
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:368
+msgid "homeqos service started"
+msgstr "Service homeqos démarré"
 
 #: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/settings.js:97
 msgid "homeqos — settings"
@@ -774,7 +778,7 @@ msgstr "charge %s %%"
 msgid "ms round trip"
 msgstr "ms aller-retour"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:801
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:827
 msgid "no response"
 msgstr "pas de réponse"
 
@@ -791,7 +795,7 @@ msgstr "sonde"
 msgid "range"
 msgstr "plage"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:780
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:806
 msgid "real-time"
 msgstr "temps réel"
 
@@ -803,15 +807,15 @@ msgstr "aller-retour (repli)"
 msgid "saturated"
 msgstr "saturée"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:802
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:828
 msgid "saved"
 msgstr "enregistré"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:798
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:824
 msgid "saving…"
 msgstr "enregistrement…"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:781
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:807
 msgid "server"
 msgstr "serveur"
 
@@ -832,7 +836,7 @@ msgstr "seuil ↓ %s ms"
 msgid "timestamps (delay per direction)"
 msgstr "horodatages (retard par sens)"
 
-#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:834
+#: applications/luci-app-homeqos/htdocs/luci-static/resources/view/homeqos/dashboard.js:860
 msgid "today: ↓ %d · ↑ %d"
 msgstr "aujourd'hui : ↓ %d · ↑ %d"
 

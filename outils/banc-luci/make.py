@@ -144,8 +144,33 @@ function liveStatus() {
     s.download.load = Math.round(s.download.thr * 100 / 18400); s.download.since = s.time - 47; s.download.owd = Math.round(rnd(18, 34));
     s.download.clamps_today = 4; s.upload.clamps_today = 1; s.upload.thr = Math.round(rnd(300, 900)); s.upload.owd = Math.round(rnd(3, 12));
     s.services = { download: { temps_reel: 84, interactif: 2210, streaming: 15900, masse: 410 }, upload: { temps_reel: 61, interactif: 520, streaming: 0, masse: 140 } };
+    if (ACT.t != null) s.devices_active = Object.values(ACT.devs).filter(x => x.last != null && Date.now() - x.last <= 30000).length;
   }
   return s;
+}
+/* appareils : debits qui sautent a chaque lecture comme sur le routeur (deux machines
+   chargees aux debits proches, du bavardage de fond de 0 a 70 kbit/s) ; "active" et "avg"
+   calcules comme homeqosd (core.activity_update : > 64 kbit/s sur 30 s, moyenne ~30 s) */
+const ACT = { t: null, devs: {} };
+function liveDevices() {
+  const res = JSON.parse(JSON.stringify(DATA.devices));
+  if (!SCEN) return res;
+  const t = Date.now(), dt = ACT.t != null ? t - ACT.t : 0;
+  res.devices.forEach((d, k) => {
+    if (k == 0) { d.dl = Math.round(rnd(90, 5300)); d.ul = Math.round(rnd(20, 300)); }
+    else if (k == 1) { d.dl = Math.round(rnd(1500, 3800)); d.ul = Math.round(rnd(50, 200)); }
+    else if (k < 9) { const on = Math.random() < 0.5; d.dl = on ? Math.round(rnd(1, 70)) : 0; d.ul = on ? Math.round(rnd(0, 9)) : 0; }
+    else { d.dl = 0; d.ul = 0; }
+    const v = d.dl + d.ul, p = ACT.devs[d.ip];
+    const avg = p && dt ? p.avg + (v - p.avg) * dt / (30000 + dt) : v;
+    const seen = v > 64 ? t : (p ? p.last : null);
+    ACT.devs[d.ip] = { avg, last: seen };
+    d.avg = Math.round(avg); d.active = seen != null && t - seen <= 30000;
+  });
+  ACT.t = t;
+  const n = ip => ip.split('.').reduce((a, x) => a * 256 + +x, 0);
+  res.devices.sort((a, b) => (b.active - a.active) || (b.avg - a.avg) || (n(a.ip) - n(b.ip)));
+  return res;
 }
 const MOCK = {
   status: () => OFF ? Promise.reject(new Error('Object not found')) : Promise.resolve(liveStatus()),
@@ -155,7 +180,7 @@ const MOCK = {
     while (last < t) { last++; hist.push(synth(last, 0)); }
     return Promise.resolve({ fields: DATA.history.fields, step_s: 1, window_s: 300, points: hist.filter(p => p[0] > (since || 0)) });
   },
-  devices: () => OFF ? Promise.reject(new Error('x')) : Promise.resolve(JSON.parse(JSON.stringify(DATA.devices))),
+  devices: () => OFF ? Promise.reject(new Error('x')) : Promise.resolve(liveDevices()),
   events: () => {
     if (OFF) return Promise.reject(new Error('x'));
     if (!SCEN) return Promise.resolve(DATA.events);
