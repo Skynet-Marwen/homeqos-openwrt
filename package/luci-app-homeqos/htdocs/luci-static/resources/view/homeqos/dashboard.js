@@ -429,7 +429,8 @@ return view.extend({
 			c.meter.setAttribute('aria-valuemax', Math.round(scale));
 			c.meter.setAttribute('aria-valuetext', _('+%s ms, threshold %s ms').format(s.owd, thr));
 			dom.content(c.delay, [_('Added delay'), ' ', E('b', {}, '+' + s.owd + ' ms')]);
-			c.thr.textContent = _('threshold %s ms').format(thr);
+			c.thr.textContent = (s.adapt && s.noise_ms != null && thr > s.floor_ms)
+				? _('threshold %s ms, learned').format(thr) : _('threshold %s ms').format(thr);
 			dom.content(c.today, [_('Saturations today'), ' ', E('b', {}, String(s.clamps_today))]);
 			c.burst.textContent = _('burst %s ms').format(s.burst_ms) + (s.burst_probe ? ' · ' + _('probe') : '');
 

@@ -287,3 +287,75 @@ export function activity_update(a, rates, now) {
 	a.t = now;
 	return out;
 }
+
+// ---------- seuil appris ----------
+// Bruit normal de la ligne : histogramme du retard ajoute (cases de bin_ms), alimente
+// seulement quand aucun sens ne porte de demande (le retard ne vient alors pas de nous).
+// Les comptes sont divises par deux toutes les half_ms : la ligne d'il y a quelques heures
+// pese moins que celle de maintenant. Pas de centile avant min_n echantillons.
+export function noise_new(o) {
+	let bin_ms = o?.bin_ms ?? 2, max_ms = o?.max_ms ?? 400;
+	let bins = [];
+	for (let i = 0; i < int(max_ms / bin_ms); i++)
+		push(bins, 0);
+	return {
+		bin_ms, max_ms, half_ms: o?.half_ms ?? 3600000, min_n: o?.min_n ?? 600,
+		bins, n: 0, decayed_at: null
+	};
+}
+
+export function noise_push(z, now, v) {
+	if (v == null)
+		return;
+	if (z.decayed_at == null)
+		z.decayed_at = now;
+	while (now - z.decayed_at >= z.half_ms) {
+		for (let i = 0; i < length(z.bins); i++)
+			z.bins[i] *= 0.5;
+		z.n *= 0.5;
+		z.decayed_at += z.half_ms;
+	}
+	let i = int((v > 0 ? v : 0) / z.bin_ms);
+	if (i >= length(z.bins))
+		i = length(z.bins) - 1;
+	z.bins[i]++;
+	z.n++;
+}
+
+// Centile pct du bruit (borne haute de la case, en ms) ; null tant que l'echantillon est trop petit.
+export function noise_quantile(z, pct) {
+	if (z.n < z.min_n)
+		return null;
+	let want = z.n * pct / 100, cum = 0;
+	for (let i = 0; i < length(z.bins); i++) {
+		cum += z.bins[i];
+		if (cum >= want)
+			return (i + 1) * z.bin_ms;
+	}
+	return z.max_ms;
+}
+
+// Relit un etat sauve (redemarrage du service) ; refuse ce qui ne correspond pas.
+export function noise_import(z, s) {
+	if (type(s) != 'object' || type(s.bins) != 'array' || s.bin_ms != z.bin_ms ||
+	    length(s.bins) != length(z.bins) || !(type(s.n) in ['int', 'double']))
+		return false;
+	for (let v in s.bins)
+		if (!(type(v) in ['int', 'double']))
+			return false;
+	z.bins = s.bins;
+	z.n = s.n;
+	// horloge monotone : l'oubli repart d'ici
+	z.decayed_at = null;
+	return true;
+}
+
+// Seuil de saturation : bruit appris + marge, borne par cap, jamais sous le plancher du mode.
+export function sat_threshold(floor, q, margin, cap) {
+	if (q == null)
+		return floor;
+	let v = q + margin;
+	if (v > cap)
+		v = cap;
+	return v > floor ? v : floor;
+}

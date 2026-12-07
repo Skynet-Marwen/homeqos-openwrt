@@ -14,7 +14,7 @@ import * as config from 'homeqos.config';
 import * as shaper from 'homeqos.shaper';
 import * as probe from 'homeqos.probe';
 
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 
 if (ARGV[0] == '-v' || ARGV[0] == '--version') {
 	print('homeqosd ', VERSION, '\n');
@@ -25,6 +25,9 @@ const TICK_MS = 500;
 const DIRS = ['download', 'upload'];
 const DIR_FR = { download: 'réception', upload: 'envoi' };
 const HIST_FIELDS = ['t', 'thr_dl', 'ceil_dl', 'thr_ul', 'ceil_ul', 'owd_dl', 'owd_ul'];
+// bruit appris de la ligne : garde en memoire vive pour survivre a un redemarrage du service
+const NOISE_FILE = '/tmp/homeqos.noise';
+const NOISE_MAX_AGE_S = 21600;
 
 let cfg, P, conn, obj;
 let dirs = {}, det = {}, base = {}, refl = {};
@@ -34,6 +37,7 @@ let prev_bytes = null, sec_acc = { n: 0, download: 0, upload: 0 };
 let acc = { prev: null, rates: {}, at: 0, polled: 0, act: core.activity_new() };
 let svc = { prev: {}, rates: { download: {}, upload: {} }, at: 0 };
 let active_until = 0, heal_fail = 0, started_at = 0, ticks = 0, secs = 0;
+let noise = {}, learned = { download: null, upload: null }, quiet_s = 0;
 // HOMEQOS_DRY=1 : mesure et decide sans toucher aux files ni aux regles (essai a cote de v1)
 const DRY = getenv('HOMEQOS_DRY') == '1';
 const UBUS_NAME = DRY ? 'homeqos_essai' : 'homeqos';
@@ -77,16 +81,42 @@ function is_night() {
 	return (a <= b) ? (m >= a && m < b) : (m >= a || m < b);
 }
 
-function thr_ms(name, night) {
+function floor_ms(name, night) {
 	let c = cfg[name];
 	return night ? c.sat_delay_night_ms : c.sat_delay_ms;
+}
+
+// Seuil en cours : plancher du mode (jour/nuit), releve au bruit appris de la ligne + marge.
+function thr_ms(name, night) {
+	let c = cfg[name], f = floor_ms(name, night);
+	return c.sat_adapt ? core.sat_threshold(f, learned[name], c.sat_adapt_margin_ms, c.sat_delay_max_ms) : f;
+}
+
+function save_noise() {
+	if (DRY)
+		return;
+	fs.writefile(NOISE_FILE, sprintf('%J', { saved: time(), download: noise.download, upload: noise.upload }));
+}
+
+function load_noise() {
+	for (let n in DIRS)
+		noise[n] = core.noise_new();
+	let s = fs.readfile(NOISE_FILE), j = null;
+	if (!s)
+		return;
+	try { j = json(s); } catch (e) { return; }
+	if (type(j) != 'object' || time() - (j.saved ?? 0) > NOISE_MAX_AGE_S)
+		return;
+	for (let n in DIRS)
+		if (core.noise_import(noise[n], j[n]))
+			learned[n] = core.noise_quantile(noise[n], cfg[n].sat_adapt_pct);
 }
 
 // ---------- evenements ----------
 function event_text(e) {
 	let d = DIR_FR[e.dir] ?? e.dir;
 	if (e.type == 'clamp')
-		return sprintf('%s : saturation (+%d ms) à %s, bride à %s', d, e.delay_ms, mbit(e.thr), mbit(e.ceiling));
+		return sprintf('%s : saturation (+%d ms, seuil %d ms) à %s, bride à %s', d, e.delay_ms, e.threshold_ms, mbit(e.thr), mbit(e.ceiling));
 	if (e.type == 'release')
 		return sprintf('%s : bride levée (%s) après %d s', d, e.why, int(e.duration_ms / 1000));
 	if (e.type == 'probe')
@@ -96,6 +126,8 @@ function event_text(e) {
 
 function add_event(e) {
 	e.t = time();
+	if (e.type == 'clamp')
+		e.threshold_ms = thr_ms(e.dir, is_night());
 	e.text = event_text(e);
 	push(events, e);
 	while (length(events) > 100)
@@ -269,6 +301,10 @@ function dir_status(name, t, night) {
 		since: d.state == 'clamp' ? time() - int((t - d.since) / 1000) : null,
 		owd: owd(name, t),
 		threshold_ms: thr_ms(name, night),
+		floor_ms: floor_ms(name, night),
+		adapt: c.sat_adapt ? true : false,
+		noise_ms: learned[name],
+		noise_n: int(noise[name].n),
 		sat: st.sat,
 		bad: st.bad,
 		clamps_today: day.clamps[name],
@@ -318,12 +354,14 @@ function write_status_file(t) {
 	let od = owd('download', t), ou = owd('upload', t);
 	let dl = dirs.download, ul = dirs.upload;
 	let sat = core.detector_state(det.download, t, 5).sat || core.detector_state(det.upload, t, 5).sat;
-	let line = sprintf('mode=%s ul=%d dl=%d thr_ul=%d thr_dl=%d load_ul=%d load_dl=%d rtt=%d base=%d delta=%d sat=%d bride_dl=%d bride_ul=%d owd_ul=%d owd_dl=%d probe=%s ts=%d\n',
+	let sd = thr_ms('download', night), su = thr_ms('upload', night);
+	let line = sprintf('mode=%s ul=%d dl=%d thr_ul=%d thr_dl=%d load_ul=%d load_dl=%d rtt=%d base=%d delta=%d sat=%d bride_dl=%d bride_ul=%d owd_ul=%d owd_dl=%d probe=%s seuil=%d seuil_dl=%d seuil_ul=%d ts=%d\n',
 		night ? 'nuit' : 'jour', ul.ceiling, dl.ceiling, thr.upload, thr.download,
 		ul.ceiling ? int(thr.upload * 100 / ul.ceiling) : 0,
 		dl.ceiling ? int(thr.download * 100 / dl.ceiling) : 0,
 		rt.rtt, rt.base, od > ou ? od : ou, sat ? 1 : 0,
-		dl.state == 'clamp' ? 1 : 0, ul.state == 'clamp' ? 1 : 0, ou, od, P.kind, time());
+		dl.state == 'clamp' ? 1 : 0, ul.state == 'clamp' ? 1 : 0, ou, od, P.kind,
+		od > ou ? sd : su, sd, su, time());
 	let tmp = cfg.status_file + '.tmp';
 	if (fs.writefile(tmp, line) != null)
 		fs.rename(tmp, cfg.status_file);
@@ -483,6 +521,19 @@ function tick() {
 	]);
 	while (length(history) > cfg.history_s)
 		shift(history);
+
+	// bruit normal de la ligne : seulement apres 5 s sans demande dans aucun sens
+	// (le retard mesure ne vient alors pas de notre trafic)
+	let calm = dirs.download.state == 'open' && dirs.upload.state == 'open' &&
+		sec_acc.download / n < cfg.download.sat_min_kbit && sec_acc.upload / n < cfg.upload.sat_min_kbit;
+	quiet_s = calm ? quiet_s + 1 : 0;
+	for (let d in DIRS) {
+		if (quiet_s >= 5 && core.detector_state(det[d], t, alive).cnt >= 3)
+			core.noise_push(noise[d], t, owd(d, t));
+		learned[d] = core.noise_quantile(noise[d], cfg[d].sat_adapt_pct);
+	}
+	if (secs % 300 == 0)
+		save_noise();
 	sec_acc = { n: 0, download: 0, upload: 0 };
 
 	roll_day();
@@ -499,6 +550,7 @@ function tick() {
 
 function shutdown() {
 	say(log.LOG_INFO, 'arrêt : files et règles retirées');
+	save_noise();
 	probe.probe_stop(P);
 	if (!DRY) {
 		shaper.teardown(cfg);
@@ -519,6 +571,7 @@ for (let n in DIRS) {
 	dirs[n] = core.dir_new(n, cfg[n]);
 	det[n] = new_detector(n);
 }
+load_noise();
 roll_day();
 uloop.init();
 if (!setup())

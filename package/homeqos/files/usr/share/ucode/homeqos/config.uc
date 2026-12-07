@@ -76,6 +76,11 @@ function dir_cfg(s, d) {
 		sat_ticks: num(s.sat_ticks, 2),
 		sat_delay_ms: num(s.sat_delay_ms, d.sat_delay_ms),
 		sat_delay_night_ms: num(s.sat_delay_night_ms, d.sat_delay_night_ms),
+		// seuil appris : centile du bruit hors charge + marge, borne, jamais sous le seuil du mode
+		sat_adapt: bool(s.sat_adapt, 1),
+		sat_adapt_pct: num(s.sat_adapt_pct, 99),
+		sat_adapt_margin_ms: num(s.sat_adapt_margin_ms, 20),
+		sat_delay_max_ms: num(s.sat_delay_max_ms, 250),
 		release_s: num(s.release_s, 10),
 		clamp_pct: num(s.clamp_pct, 90),
 		down_pct: num(s.down_pct, 90),

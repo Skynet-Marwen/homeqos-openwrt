@@ -52,7 +52,7 @@ function directionSection(m, name, title, desc) {
 	o.placeholder = name == 'download' ? '8000' : '2000';
 
 	o = s.option(form.Value, 'sat_delay_ms', _('Saturation threshold, day (ms)'),
-		_('Added delay in this direction above which the line is considered saturated.'));
+		_('Added delay in this direction above which the line is considered saturated. With learning on, the threshold never goes below this value.'));
 	o.datatype = 'range(5,1000)';
 	o.placeholder = '50';
 
@@ -60,6 +60,22 @@ function directionSection(m, name, title, desc) {
 		_('During the night window: a more tolerant threshold, so that backups go through faster.'));
 	o.datatype = 'range(5,2000)';
 	o.placeholder = '120';
+
+	o = s.option(form.Flag, 'sat_adapt', _('Learn the line noise'),
+		_('Measures the normal delay variation of the line while no direction carries real demand, and keeps the threshold above it (99th percentile + margin). Useful on 4G/5G, where latency spikes come from the operator.'));
+	o.default = '1';
+	o.rmempty = false;
+
+	o = s.option(form.Value, 'sat_adapt_margin_ms', _('Margin above the noise (ms)'));
+	o.datatype = 'range(0,500)';
+	o.placeholder = '20';
+	o.depends('sat_adapt', '1');
+
+	o = s.option(form.Value, 'sat_delay_max_ms', _('Learned threshold cap (ms)'),
+		_('However noisy the line, the learned threshold stays below this value.'));
+	o.datatype = 'range(10,2000)';
+	o.placeholder = '250';
+	o.depends('sat_adapt', '1');
 
 	o = s.option(form.Value, 'sat_min_kbit', _('Minimum rate to clamp (kbit/s)'),
 		_('A delay is only attributed to this direction if it carries at least this rate (latency spikes from the operator are ignored).'));

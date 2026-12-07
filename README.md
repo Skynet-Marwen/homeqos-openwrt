@@ -26,9 +26,13 @@ faut, puis rouvre. Il est livré en paquets OpenWrt avec une interface LuCI.
   répondent plus, il se replie sur le ping simple.
 - **Ouvert par défaut.** Le plafond de chaque sens est placé au-dessus de la capacité de la ligne : chacun prend
   ce qui est libre.
-- **Bride seulement sur une vraie saturation** : retard au-dessus du seuil (50 ms le jour, 120 ms la nuit)
-  pendant 1 seconde, vu par au moins 2 serveurs, **et** du vrai trafic dans ce sens (au moins 4 Mbit/s reçus
-  ou 1 Mbit/s envoyés en moyenne sur 2 s). Un pic radio isolé ou une courte rafale ne bride pas.
+- **Bride seulement sur une vraie saturation** : retard au-dessus du seuil pendant 1 seconde, vu par au moins
+  2 serveurs, **et** du vrai trafic dans ce sens (au moins 4 Mbit/s reçus ou 1 Mbit/s envoyés en moyenne sur 2 s).
+  Un pic radio isolé ou une courte rafale ne bride pas.
+- **Seuil appris sur la ligne** (2.3.0) : quand aucun sens ne porte de vraie demande, homeqos mesure la variation
+  normale du retard et garde le seuil au-dessus (99e centile + 20 ms, au plus 250 ms). Il ne descend jamais sous
+  le seuil réglé (50 ms le jour, 120 ms la nuit par défaut). Sur une fibre, rien ne change ; en 4G/5G, où
+  l'opérateur ajoute des pics de 100 ms et plus même ligne vide, les fausses brides disparaissent.
 - **Pendant la bride** : plafond à 90 % du débit atteint, −10 % si ça sature encore, +5 % par demi-seconde quand
   le retard redevient bon. La bride est levée après 10 s de demande faible, ou dès qu'elle remonte près du
   plafond ouvert.
@@ -178,9 +182,13 @@ while that direction really saturates**, then opens again.
   the upload and download delays separately, so homeqos knows which direction saturates. It falls back to plain
   RTT if the timestamp servers stop answering.
 - **Open by default.** Each direction's ceiling sits above the link capacity.
-- **Clamp only on real saturation**: extra delay above 50 ms (120 ms at night) for 1 s, seen by at least 2 servers,
-  **and** real traffic in that direction (≥ 4 Mbit/s down or 1 Mbit/s up, 2 s average). A lone radio spike or a short
-  burst does not clamp.
+- **Clamp only on real saturation**: extra delay above the threshold for 1 s, seen by at least 2 servers, **and** real
+  traffic in that direction (≥ 4 Mbit/s down or 1 Mbit/s up, 2 s average). A lone radio spike or a short burst does
+  not clamp.
+- **Threshold learned from the line** (2.3.0): while no direction carries real demand, homeqos measures the normal
+  delay variation and keeps the threshold above it (99th percentile + 20 ms, at most 250 ms). It never goes below the
+  configured threshold (50 ms by day, 120 ms at night by default). Nothing changes on fibre; on 4G/5G, where the
+  operator adds 100 ms spikes even on an idle line, false clamps go away.
 - **While clamped**: ceiling at 90 % of the measured peak, −10 % while still saturated, +5 % per half second when the
   delay is good again. The clamp is released after 10 s of low demand, or once it has climbed back near the open ceiling.
 - **Burst probe for EN-DC modems**: every 15 s while clamped, the ceiling opens for 1 s. If the link delivers more
