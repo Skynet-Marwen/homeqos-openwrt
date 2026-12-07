@@ -19,8 +19,20 @@ PKGS="homeqos luci-app-homeqos"
 ASU=attendedsysupgrade
 
 say() { logger -t homeqos "$*"; }
-mark() { uci -q add_list homeqos.main.owut_set="$1"; }
 marked() { uci -q get homeqos.main.owut_set | tr ' ' '\n' | grep -qx "$1"; }
+mark() { marked "$1" || uci -q add_list homeqos.main.owut_set="$1"; }
+
+# une liste deja en double (versions 2.1.0-r1) est remise au propre
+dedup_marks() {
+	local m seen=' '
+	for m in $(uci -q get homeqos.main.owut_set); do
+		case "$seen" in *" $m "*) ;; *) seen="$seen$m " ;; esac
+	done
+	uci -q delete homeqos.main.owut_set
+	for m in $seen; do
+		uci -q add_list homeqos.main.owut_set="$m"
+	done
+}
 
 write_firstboot() {
 	mkdir -p "${FIRST%/*}"
@@ -83,6 +95,7 @@ owut_remove() {
 
 case "$1" in
 setup)
+	dedup_marks
 	mkdir -p "${HOOK%/*}"
 	cp "$SHARE/restore.hotplug" "$HOOK.tmp" && mv "$HOOK.tmp" "$HOOK"
 	if [ -s "$FEED" ] && [ -s "$KEY" ]; then

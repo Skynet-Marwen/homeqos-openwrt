@@ -13,7 +13,7 @@ set -eu
 SRC=$(cd "$1" && pwd)
 KEY=$2
 OUT=$3
-VERSION=2.1.0-r1
+VERSION=2.1.0-r2
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$OUT"
