@@ -134,7 +134,7 @@ Cela retire aussi le script de réinstallation et les réglages owut ajoutés. P
 | `design-system/` | Système de design de l'interface |
 | `outils/banc-luci/` | Banc d'essai du tableau de bord, sans routeur |
 
-- Tests de la logique : `ucode -L package/homeqos/files/usr/share/ucode package/homeqos/tests/test_core.uc`
+- Tests de la logique : `ucode -L "$PWD/package/homeqos/files/usr/share/ucode" package/homeqos/tests/test_core.uc`
   (lancés aussi par GitHub Actions).
 - Sur le routeur, `sh package/homeqos/tests/test_ubus_http.sh` vérifie que LuCI peut interroger le service.
 - Paquets sans SDK (apk-tools 3 ou plus) : `sh build/build-apk.sh package <clé privée> out`, puis
@@ -219,7 +219,7 @@ answer ICMP timestamps (falls back to RTT otherwise). Designed for variable-rate
 
 ## Development
 
-Logic tests: `ucode -L package/homeqos/files/usr/share/ucode package/homeqos/tests/test_core.uc` (also run by GitHub
+Logic tests: `ucode -L "$PWD/package/homeqos/files/usr/share/ucode" package/homeqos/tests/test_core.uc` (also run by GitHub
 Actions). On a router, `sh package/homeqos/tests/test_ubus_http.sh` checks that LuCI can query the service. Build without
 the SDK (apk-tools ≥ 3): `build/build-apk.sh`, then `build/mkfeed.sh`, then `build/publier-feed.sh`. The `package/`
 Makefiles use the OpenWrt feed format.

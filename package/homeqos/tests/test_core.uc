@@ -1,5 +1,5 @@
 // Tests unitaires de homeqos.core — lancer sur le routeur :
-//   ucode -L /chemin/vers/files/usr/share/ucode tests/test_core.uc
+//   ucode -L /chemin/absolu/vers/files/usr/share/ucode tests/test_core.uc  (chemin absolu)
 'use strict';
 import * as core from 'homeqos.core';
 

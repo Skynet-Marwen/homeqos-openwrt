@@ -9,7 +9,7 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Installer ucode (interpréteur des routeurs OpenWrt)
         run: |
@@ -25,7 +25,7 @@ jobs:
           sudo ldconfig
 
       - name: Tests unitaires (logique de régulation)
-        run: ucode -L package/homeqos/files/usr/share/ucode package/homeqos/tests/test_core.uc
+        run: ucode -L "$PWD/package/homeqos/files/usr/share/ucode" package/homeqos/tests/test_core.uc
 
       - name: Syntaxe des scripts shell
         run: |
