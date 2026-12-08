@@ -2,7 +2,7 @@
 	"version": 2,
 	"architecture": "noarch",
 	"packages": {
-		"homeqos": "2.2.0-r1",
-		"luci-app-homeqos": "2.2.0-r1"
+		"homeqos": "2.3.0-r1",
+		"luci-app-homeqos": "2.3.0-r1"
 	}
 }
