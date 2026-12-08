@@ -33,6 +33,11 @@ faut, puis rouvre. Il est livré en paquets OpenWrt avec une interface LuCI.
   normale du retard et garde le seuil au-dessus (99e centile + 20 ms, au plus 250 ms). Il ne descend jamais sous
   le seuil réglé (50 ms le jour, 120 ms la nuit par défaut). Sur une fibre, rien ne change ; en 4G/5G, où
   l'opérateur ajoute des pics de 100 ms et plus même ligne vide, les fausses brides disparaissent.
+  Chaque sens apprend à part : chez nous, la réception a appris 135-145 ms (pics de l'opérateur au retour) et
+  l'envoi est resté à son seuil réglé (retard très stable). Résultat : 5 brides en 21 heures, toutes de vraies
+  saturations de l'envoi, contre 115 en 6 heures avec un seuil fixe de 50 ms. Il faut ~10 minutes de ligne
+  calme avant le premier seuil appris ; jusque-là, homeqos utilise le seuil réglé. Les vieilles mesures pèsent
+  moitié moins à chaque heure, donc le seuil suit les changements de la ligne.
 - **Pendant la bride** : plafond à 90 % du débit atteint, −10 % si ça sature encore, +5 % par demi-seconde quand
   le retard redevient bon. La bride est levée après 10 s de demande faible, ou dès qu'elle remonte près du
   plafond ouvert.
@@ -97,17 +102,31 @@ Un paquet ajouté à la main disparaît d'habitude quand on met le firmware à n
 | Plafond ouvert | 60 000 kbit/s | 30 000 kbit/s | À placer au-dessus de la capacité de la ligne |
 | Plancher | 8 000 kbit/s | 2 000 kbit/s | La bride ne descend jamais en dessous |
 | Débit minimal pour brider | 4 000 kbit/s | 1 000 kbit/s | En dessous, un retard n'est pas attribué à ce sens |
-| Seuil de retard (jour / nuit) | 50 / 120 ms | 50 / 120 ms | Retard en plus de la normale qui signale une saturation |
+| Seuil de retard (jour / nuit) | 50 / 120 ms | 50 / 120 ms | Retard en plus de la normale qui signale une saturation ; avec l'apprentissage, c'est le minimum |
+| Apprendre le bruit de la ligne | oui | oui | Relève le seuil au-dessus des pics normaux de la ligne (`sat_adapt`) |
+| Marge au-dessus du bruit | 20 ms | 20 ms | Ajoutée au 99e centile du bruit (`sat_adapt_margin_ms`) |
+| Plafond du seuil appris | 250 ms | 250 ms | Même sur une ligne très instable, le seuil appris reste en dessous (`sat_delay_max_ms`) |
 | Levée de la bride | 10 s | 10 s | Durée de demande faible avant de rouvrir |
 | Sonde de rafale | toutes les 15 s | toutes les 15 s | Laisse la box passer en 5G (désactivable) |
 
 Les appareils inconnus (absents de la configuration et des baux DHCP fixes) sont en niveau « secondaire ».
 Nuit : 01:00-07:00 par défaut.
 
+Sur une ligne 4G/5G bruitée, un seuil réglé de 80 ms le jour et 150 ms la nuit, avec l'apprentissage, donne
+de bons résultats chez nous. Le centile se change avec `sat_adapt_pct` (99 par défaut, en UCI seulement).
+
 ## 5. Vérifier que ça marche
 
-- LuCI → Réseau → Anti-saturation : « Ligne fluide : aucune bride » en temps normal.
-- En SSH : `ubus call homeqos status`, `ubus call homeqos events`, `logread -e homeqos`.
+- LuCI → Réseau → Anti-saturation : « Ligne fluide : aucune bride » en temps normal. Sous le retard de chaque
+  sens, « seuil 144 ms, appris » indique un seuil relevé par l'apprentissage ; « seuil 80 ms » seul, le seuil
+  réglé.
+- En SSH : `ubus call homeqos status`, `ubus call homeqos events`, `logread -e homeqos`. Dans `status`, chaque
+  sens donne `threshold_ms` (seuil en cours), `floor_ms` (seuil réglé), `noise_ms` (bruit appris, `null` tant
+  qu'il n'y a pas assez de mesures) et `noise_n` (nombre de mesures).
+- Chaque bride est journalisée avec le retard mesuré et le seuil : `saturation (+170 ms, seuil 144 ms)`.
+- Le fichier `/tmp/homeqos.status` (lu par les outils de métriques) contient aussi `seuil_dl=` et `seuil_ul=`.
+- Le bruit appris est gardé dans `/tmp/homeqos.noise` : il survit à un redémarrage du service, mais repart de
+  zéro au redémarrage du routeur (ou s'il a plus de 6 heures).
 
 ## 6. Désinstaller
 
@@ -125,10 +144,19 @@ Cela retire aussi le script de réinstallation et les réglages owut ajoutés. P
 - Il faut que des serveurs répondent aux horodatages ICMP (5 par défaut, modifiables). Sinon, homeqos se replie
   sur le ping, moins précis : il ne sait plus quel sens sature.
 - Pensé pour les liens à débit variable (4G/5G, ADSL/VDSL). Pas testé au-delà de ~60 Mbit/s.
-- Interface en français uniquement pour l'instant.
+- Interface en anglais, et en français quand LuCI est en français.
 - Paquets signés avec la clé du projet ([`build/keys/homeqos.pem`](build/keys/homeqos.pem)).
 
-## 8. Pour les développeurs
+## 8. Versions
+
+- **2.3.0** : seuil de saturation appris sur le bruit de la ligne (réglages `sat_adapt`, `sat_adapt_margin_ms`,
+  `sat_delay_max_ms`, `sat_adapt_pct`) ; seuil affiché dans le tableau de bord, journalisé avec chaque bride et
+  écrit dans `/tmp/homeqos.status`.
+- **2.2.0** : textes de l'interface en anglais avec traduction française ; liste des appareils actifs stable
+  (plus de 64 kbit/s sur les 30 dernières secondes, ordre conservé) ; interface épurée ; paquets prêts pour les
+  feeds officiels d'OpenWrt (fichiers propres au dépôt GitHub mis à part).
+
+## 9. Pour les développeurs
 
 | Dossier | Contenu |
 |---|---|
@@ -174,7 +202,7 @@ while that direction really saturates**, then opens again.
 
 > ⚠️ Unofficial package, not made or endorsed by the OpenWrt project. Use at your own risk.
 > Tested on a Linksys WRT3200ACM (OpenWrt 25.12) behind a Huawei 5G box, links up to ~60 Mbit/s.
-> The user interface is in French for now.
+> The user interface is in English, and in French when LuCI is set to French.
 
 ## How it works
 
@@ -188,14 +216,17 @@ while that direction really saturates**, then opens again.
 - **Threshold learned from the line** (2.3.0): while no direction carries real demand, homeqos measures the normal
   delay variation and keeps the threshold above it (99th percentile + 20 ms, at most 250 ms). It never goes below the
   configured threshold (50 ms by day, 120 ms at night by default). Nothing changes on fibre; on 4G/5G, where the
-  operator adds 100 ms spikes even on an idle line, false clamps go away.
+  operator adds 100 ms spikes even on an idle line, false clamps go away. Each direction learns on its own: on our
+  line the download learned 135-145 ms and the upload stayed at its configured threshold, giving 5 clamps in 21 hours
+  (all real upload saturation) instead of 115 in 6 hours with a fixed 50 ms. The first learned threshold needs about
+  10 minutes of quiet line; older samples lose half their weight every hour, so the threshold follows the line.
 - **While clamped**: ceiling at 90 % of the measured peak, −10 % while still saturated, +5 % per half second when the
   delay is good again. The clamp is released after 10 s of low demand, or once it has climbed back near the open ceiling.
 - **Burst probe for EN-DC modems**: every 15 s while clamped, the ceiling opens for 1 s. If the link delivers more
   (the modem moved to 5G), the clamp restarts from that rate.
 - **Sharing while clamped** (HTB + fq_codel): by service (real-time, interactive, streaming, bulk) and by device tier
   (priority, normal, low), with per-device fairness.
-- **LuCI dashboard** (Network → Anti-saturation): live state, delays, 5-minute chart, active devices with editable tier,
+- **LuCI dashboard** (Network → Anti-saturation QoS): live state, delays, 5-minute chart, active devices with editable tier,
   events; settings page.
 
 ## Install (OpenWrt 25.12 or newer, apk)
@@ -210,6 +241,33 @@ apk add luci-app-homeqos
 After adding the feed, homeqos is listed in LuCI → System → Software like any other package, and `apk upgrade`
 updates it. Then set each direction's **open ceiling slightly above your link's best rate** (defaults: 60 Mbit/s
 down, 30 up).
+
+## Main settings
+
+| Setting (UCI option) | Download | Upload | Purpose |
+|---|---|---|---|
+| Open ceiling (`open_kbit`) | 60 000 kbit/s | 30 000 kbit/s | Set it above the link capacity |
+| Floor (`min_kbit`) | 8 000 kbit/s | 2 000 kbit/s | A clamp never goes below it |
+| Minimum rate to clamp (`sat_min_kbit`) | 4 000 kbit/s | 1 000 kbit/s | Below it, delay is not blamed on this direction |
+| Delay threshold, day / night (`sat_delay_ms`, `sat_delay_night_ms`) | 50 / 120 ms | 50 / 120 ms | Extra delay that means saturation; the minimum when learning is on |
+| Learn the line noise (`sat_adapt`) | on | on | Raises the threshold above the line's normal spikes |
+| Margin above the noise (`sat_adapt_margin_ms`) | 20 ms | 20 ms | Added to the 99th percentile of the noise (`sat_adapt_pct`, UCI only) |
+| Learned threshold cap (`sat_delay_max_ms`) | 250 ms | 250 ms | The learned threshold stays below it |
+| Release (`release_s`) | 10 s | 10 s | Low demand needed before opening again |
+| Burst probe (`burst_probe_s`) | every 15 s | every 15 s | Lets an EN-DC modem move to 5G (can be turned off) |
+
+Night is 01:00-07:00 by default. On a noisy 4G/5G line, 80 ms by day and 150 ms at night with learning on works well
+for us.
+
+## Check it works
+
+- LuCI → Network → Anti-saturation QoS shows "Line flowing: no clamp" most of the time. Under each direction's delay,
+  "threshold 144 ms, learned" means learning raised it; "threshold 80 ms" alone is the configured value.
+- Over SSH: `ubus call homeqos status` (per direction: `threshold_ms`, `floor_ms`, `noise_ms`, `noise_n`),
+  `ubus call homeqos events`, `logread -e homeqos`. Each clamp is logged with the measured delay and the threshold.
+- `/tmp/homeqos.status` (for metrics scripts) also carries `seuil_dl=` and `seuil_ul=`.
+- The learned noise is kept in `/tmp/homeqos.noise`: it survives a service restart, starts again after a reboot or
+  when older than 6 hours.
 
 ## Surviving OpenWrt upgrades
 
@@ -234,6 +292,13 @@ down, 30 up).
 
 Device tiers are matched by IPv4 address (IPv6 traffic is shaped but classified by service only). It needs servers that
 answer ICMP timestamps (falls back to RTT otherwise). Designed for variable-rate links; not tested above ~60 Mbit/s.
+
+## Changes
+
+- **2.3.0**: saturation threshold learned from the line noise (`sat_adapt`, `sat_adapt_margin_ms`, `sat_delay_max_ms`,
+  `sat_adapt_pct`); the threshold is shown on the dashboard, logged with each clamp and written to `/tmp/homeqos.status`.
+- **2.2.0**: English UI strings with a French translation; stable active-device list (over 64 kbit/s in the last 30 s,
+  order kept); cleaner UI; packages ready for the official OpenWrt feeds (GitHub-only files kept apart).
 
 ## Development
 
